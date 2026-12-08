@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,7 +78,7 @@ fun natCompare(a: String, b: String): Int {
     return (a.length - i) - (b.length - j)
 }
 
-data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs)
+data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false)
 
 fun lenOf(c: Clip): Long = c.endMs - c.startMs
 fun startIn(list: List<Clip>, i: Int): Long = list.take(i).sumOf { lenOf(it) }
@@ -153,6 +154,8 @@ fun Editor(speak: (String) -> Unit) {
     var progress by remember { mutableFloatStateOf(0f) }
     var playing by remember { mutableStateOf(false) }
     var lockedSel by remember { mutableStateOf<Int?>(null) }
+    var music by remember { mutableStateOf<Uri?>(null) }
+    var musicName by remember { mutableStateOf("") }
     val scroll = rememberScrollState()
 
     val player = remember { ExoPlayer.Builder(ctx).build() }
@@ -192,6 +195,10 @@ fun Editor(speak: (String) -> Unit) {
             .map { Clip(it.first, it.second, durOf(ctx, it.first)) }
             .filter { it.durMs > 0 }
         clips = clips + add
+    }
+
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) { music = u; musicName = nameOf(ctx, u) }
     }
 
     // clips बदलें तो पूरी कतार player में दोबारा लगाओ (थोड़ी देर रुककर)
@@ -242,10 +249,15 @@ fun Editor(speak: (String) -> Unit) {
                     MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
                 ).build()
-            ).build()
+            ).setRemoveAudio(c.mute).build()
         }
         val seq = EditedMediaItemSequence.Builder().apply { items.forEach { addItem(it) } }.build()
-        val comp = Composition.Builder(seq).build()
+        val seqs = mutableListOf(seq)
+        music?.let { mu ->
+            val ai = EditedMediaItem.Builder(MediaItem.fromUri(mu)).build()
+            seqs.add(EditedMediaItemSequence.Builder().addItem(ai).setIsLooping(true).build())
+        }
+        val comp = Composition.Builder(seqs).build()
         val out = File(ctx.cacheDir, "cutkaro_out.mp4").also { it.delete() }
         val tr = Transformer.Builder(ctx).addListener(object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
@@ -272,7 +284,11 @@ fun Editor(speak: (String) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().padding(12.dp).verticalScroll(rememberScrollState())) {
-        Text("CutKaro Mobile", style = MaterialTheme.typography.titleLarge)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.ic_logo), null, Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)))
+            Spacer(Modifier.width(10.dp))
+            Text("CutKaro Mobile", style = MaterialTheme.typography.titleLarge)
+        }
         Spacer(Modifier.height(8.dp))
         AndroidView(
             factory = { PlayerView(it).apply { this.player = player; useController = false } },
@@ -329,7 +345,7 @@ fun Editor(speak: (String) -> Unit) {
                             }
                         }
                         Text(
-                            "${i + 1}. ${c.name}  ${fmt(lenOf(c))}",
+                            "${i + 1}. ${c.name}  ${fmt(lenOf(c))}${if (c.mute) " 🔇" else ""}",
                             Modifier.align(Alignment.BottomStart).background(Color(0x99000000)).padding(horizontal = 4.dp),
                             fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip
                         )
@@ -348,6 +364,14 @@ fun Editor(speak: (String) -> Unit) {
             Button(onClick = { doExport() }, enabled = clips.isNotEmpty() && !exporting) { Text("⬇ Export") }
             OutlinedButton(onClick = { player.pause(); clips = emptyList(); lockedSel = null }) { Text("साफ़") }
         }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { musicPicker.launch(arrayOf("audio/*")) }) { Text("🎵 संगीत जोड़ो") }
+            if (music != null) {
+                OutlinedButton(onClick = { music = null; musicName = "" }) { Text("✕") }
+            }
+        }
+        if (music != null) Text("संगीत: $musicName  (Export में पूरे video पर चलेगा)", fontSize = 12.sp)
         if (exporting) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
         if (status.isNotEmpty()) Text(status, color = Color(0xFF8BC34A))
 
@@ -393,6 +417,10 @@ fun Editor(speak: (String) -> Unit) {
                     if (l.isNotEmpty()) gotoClip(minOf(sel, l.lastIndex), l)
                 }) { Text("🗑 हटाओ") }
             }
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = {
+                clips = clips.toMutableList().also { it[sel] = c.copy(mute = !c.mute) }
+            }) { Text(if (c.mute) "🔊 इस क्लिप की आवाज़ चालू करो" else "🔇 इस क्लिप की आवाज़ बंद करो") }
             Spacer(Modifier.height(6.dp))
             OutlinedButton(onClick = {
                 // पीली लाइन (playhead) पर क्लिप को दो हिस्सों में काटो
