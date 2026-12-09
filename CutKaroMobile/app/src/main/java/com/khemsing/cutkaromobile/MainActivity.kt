@@ -32,7 +32,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
@@ -529,6 +528,9 @@ fun Editor(speak: (String) -> Unit) {
     var dlg by remember { mutableStateOf<Title?>(null) }
     var dlgIdx by remember { mutableIntStateOf(-1) }
     var panel by remember { mutableStateOf("") }
+    var subDlg by remember { mutableStateOf(false) }
+    var subText by remember { mutableStateOf("") }
+    var subSecSel by remember { mutableStateOf(1) }
     var voice by remember { mutableStateOf<File?>(null) }
     var voiceStart by remember { mutableStateOf(0L) }
     var voiceDur by remember { mutableStateOf(0L) }
@@ -833,6 +835,39 @@ fun Editor(speak: (String) -> Unit) {
         }
     }
 
+    if (subDlg) {
+        AlertDialog(
+            onDismissRequest = { subDlg = false },
+            title = { Text("📝 सबटाइटल एक साथ") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("हर लाइन एक सबटाइटल बनेगी। पीली लाइन की जगह से एक-के-बाद-एक लगेंगी।", fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = subText, onValueChange = { subText = it },
+                        label = { Text("यहाँ लाइनें लिखो / paste करो") },
+                        modifier = Modifier.fillMaxWidth().height(180.dp)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text("हर लाइन कितनी देर दिखे", fontSize = 12.sp)
+                    ChipRow(listOf("2 सेकंड", "3 सेकंड", "4 सेकंड", "5 सेकंड"), subSecSel) { subSecSel = it }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val d = (subSecSel + 2) * 1000L
+                    var t = posMs
+                    val add = mutableListOf<Title>()
+                    subText.split("\n").map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
+                        add.add(Title(line, t, d, 0))
+                        t += d
+                    }
+                    if (add.isNotEmpty()) titles = titles + add
+                    subText = ""; subDlg = false
+                }) { Text("जोड़ो") }
+            },
+            dismissButton = { TextButton(onClick = { subDlg = false }) { Text("रद्द") } }
+        )
+    }
     // ---- टाइटल का dialog ----
     val dl = dlg
     if (dl != null) {
@@ -1027,16 +1062,6 @@ fun Editor(speak: (String) -> Unit) {
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (i == picSel) Color(0xFFFFA000) else Color(0xFFEF6C00))
                                     .clickable { picSel = i; panel = "ovl" }
-                                    .pointerInput(i) {
-                                        detectDragGesturesAfterLongPress(onDragStart = { picSel = i }) { ch, d ->
-                                            ch.consume()
-                                            val cur = pics.getOrNull(i) ?: return@detectDragGesturesAfterLongPress
-                                            val dMs = (d.x / dpx / DP_PER_SEC * 1000f).toLong()
-                                            pics = pics.toMutableList().also {
-                                                it[i] = cur.copy(startMs = (cur.startMs + dMs).coerceIn(0L, maxOf(totalMs - 500, 0L)))
-                                            }
-                                        }
-                                    }
                             ) {
                                 Text("🖼 ${p.name}", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                     fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
@@ -1089,16 +1114,6 @@ fun Editor(speak: (String) -> Unit) {
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(Color(0xFF8E24AA))
                                     .clickable { dlgIdx = i; dlg = t }
-                                    .pointerInput(i) {
-                                        detectDragGesturesAfterLongPress { ch, d ->
-                                            ch.consume()
-                                            val cur = titles.getOrNull(i) ?: return@detectDragGesturesAfterLongPress
-                                            val dMs = (d.x / dpx / DP_PER_SEC * 1000f).toLong()
-                                            titles = titles.toMutableList().also {
-                                                it[i] = cur.copy(startMs = (cur.startMs + dMs).coerceIn(0L, maxOf(totalMs - 500, 0L)))
-                                            }
-                                        }
-                                    }
                             ) {
                                 Text("T ${t.text}", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                     fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
@@ -1258,6 +1273,8 @@ fun Editor(speak: (String) -> Unit) {
                             }) { Text("⚡ Auto YouTube") }
                         }
                         Spacer(Modifier.height(4.dp))
+                        OutlinedButton(onClick = { subDlg = true }) { Text("📝 सबटाइटल एक साथ (कई लाइनें)") }
+                        Spacer(Modifier.height(4.dp))
                         Text("इमोजी / स्टिकर (टैप करो, पीली लाइन पर लग जाएगा)", fontSize = 12.sp)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             emojis.forEach { e ->
@@ -1266,7 +1283,7 @@ fun Editor(speak: (String) -> Unit) {
                                 }) { Text(e, fontSize = 20.sp) }
                             }
                         }
-                        Text("टाइटल को preview में उँगली से पकड़कर कहीं भी रखो। timeline की बैंगनी पट्टी को देर तक दबाकर समय में खिसकाओ। Auto YouTube: शुरू में हेडलाइन, बीच में चैनल का नाम, आख़िर में सब्सक्राइब।", fontSize = 11.sp)
+                        Text("टाइटल को preview में उँगली से पकड़कर कहीं भी रखो। समय बदलना हो तो नीचे की सूची में उस टाइटल पर टैप करके "शुरू" slider चलाओ। Auto YouTube: शुरू में हेडलाइन, बीच में चैनल का नाम, आख़िर में सब्सक्राइब।", fontSize = 11.sp)
                         Spacer(Modifier.height(6.dp))
                         titles.forEachIndexed { i, t ->
                             OutlinedButton(
@@ -1285,7 +1302,7 @@ fun Editor(speak: (String) -> Unit) {
                             fun upd(n: Pic) { pics = pics.toMutableList().also { it[picSel] = n } }
                             Spacer(Modifier.height(4.dp))
                             Text("चुनी हुई: ${picSel + 1}. ${p.name}", fontSize = 12.sp)
-                            Text("कहाँ लगे: preview में उँगली से खिसकाओ, या यहाँ टैप करो। timeline की पट्टी को देर तक दबाकर आगे-पीछे खिसका सकते हो।", fontSize = 12.sp)
+                            Text("कहाँ लगे: preview में उँगली से खिसकाओ, या यहाँ टैप करो।", fontSize = 12.sp)
                             val gx = listOf(-0.65f, 0f, 0.65f)
                             val gy = listOf(0.65f, 0f, -0.65f)
                             val arrows = listOf(listOf("↖", "⬆", "↗"), listOf("⬅", "●", "➡"), listOf("↙", "⬇", "↘"))
