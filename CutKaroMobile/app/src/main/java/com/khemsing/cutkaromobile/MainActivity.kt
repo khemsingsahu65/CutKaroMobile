@@ -760,7 +760,8 @@ fun Editor(speak: (String) -> Unit) {
         Spacer(Modifier.height(4.dp))
 
         // ---- Multi Timeline ----
-        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 100.dp).background(Color(0xFF0D1B2A))) {
+        val tlH = 84 + (if (pics.isNotEmpty()) 28 else 0) + (if (titles.isNotEmpty()) 28 else 0) + (if (music != null) 28 else 0)
+        BoxWithConstraints(Modifier.fillMaxWidth().height(tlH.dp).background(Color(0xFF0D1B2A))) {
             val half = maxWidth / 2
             Column(Modifier.horizontalScroll(scroll).padding(start = half, end = half)) {
                 // ऊपर: फोटो / लोगो की पट्टी
