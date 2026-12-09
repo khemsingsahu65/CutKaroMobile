@@ -125,7 +125,7 @@ fun natCompare(a: String, b: String): Int {
     return (a.length - i) - (b.length - j)
 }
 
-data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false, val speed: Float = 1f, val vol: Float = 1f, val zoom: Float = 1f)
+data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false, val speed: Float = 1f, val vol: Float = 1f, val zoom: Float = 1f, val rot: Int = 0, val flip: Boolean = false)
 data class Title(val text: String, val startMs: Long, val durMs: Long, val style: Int, val px: Float = -2f, val py: Float = -2f)
 /** वीडियो के ऊपर लगने वाली फोटो / लोगो। x, y: -1..1 (बीच = 0), size: चौड़ाई का हिस्सा */
 data class Pic(val uri: Uri, val name: String, val startMs: Long, val durMs: Long, val x: Float, val y: Float, val size: Float)
@@ -403,7 +403,7 @@ fun saveState(
         val ca = JSONArray()
         clips.forEach {
             ca.put(JSONObject().put("u", it.uri.toString()).put("n", it.name).put("d", it.durMs)
-                .put("s", it.startMs).put("e", it.endMs).put("m", it.mute).put("v", it.speed.toDouble()).put("g", it.vol.toDouble()).put("z", it.zoom.toDouble()))
+                .put("s", it.startMs).put("e", it.endMs).put("m", it.mute).put("v", it.speed.toDouble()).put("g", it.vol.toDouble()).put("z", it.zoom.toDouble()).put("r", it.rot).put("f", it.flip))
         }
         val ta = JSONArray()
         titles.forEach {
@@ -433,7 +433,7 @@ fun loadState(ctx: Context): Saved? = try {
         for (i in 0 until ca.length()) {
             val c = ca.getJSONObject(i)
             val u = Uri.parse(c.getString("u"))
-            if (canOpen(ctx, u)) clips.add(Clip(u, c.getString("n"), c.getLong("d"), c.getLong("s"), c.getLong("e"), c.getBoolean("m"), c.optDouble("v", 1.0).toFloat(), c.optDouble("g", 1.0).toFloat(), c.optDouble("z", 1.0).toFloat()))
+            if (canOpen(ctx, u)) clips.add(Clip(u, c.getString("n"), c.getLong("d"), c.getLong("s"), c.getLong("e"), c.getBoolean("m"), c.optDouble("v", 1.0).toFloat(), c.optDouble("g", 1.0).toFloat(), c.optDouble("z", 1.0).toFloat(), c.optInt("r", 0), c.optBoolean("f", false)))
         }
         val ta = o.getJSONArray("titles")
         val titles = mutableListOf<Title>()
@@ -758,8 +758,12 @@ fun Editor(speak: (String) -> Unit) {
                             cm.putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(c.vol))
                             ap.add(cm)
                         }
-                        if (c.zoom != 1f) {
-                            vf.add(ScaleAndRotateTransformation.Builder().setScale(c.zoom, c.zoom).build())
+                        if (c.zoom != 1f || c.rot != 0 || c.flip) {
+                            vf.add(
+                                ScaleAndRotateTransformation.Builder()
+                                    .setScale(if (c.flip) -c.zoom else c.zoom, c.zoom)
+                                    .setRotationDegrees(c.rot.toFloat()).build()
+                            )
                         }
                         if (ap.isNotEmpty() || vf.isNotEmpty()) setEffects(Effects(ap, vf))
                     }.build()
@@ -909,7 +913,9 @@ fun Editor(speak: (String) -> Unit) {
                     },
                     modifier = Modifier.fillMaxSize().graphicsLayer {
                         val z = clips.getOrNull(sel)?.zoom ?: 1f
-                        scaleX = z; scaleY = z
+                        val fl = if (clips.getOrNull(sel)?.flip == true) -1f else 1f
+                        scaleX = z * fl; scaleY = z
+                        rotationZ = -(clips.getOrNull(sel)?.rot ?: 0).toFloat()
                     }
                 )
                 // फोटो / लोगो
@@ -1333,7 +1339,7 @@ fun Editor(speak: (String) -> Unit) {
                     }
                     "clipfx" -> {
                         val c = clips.getOrNull(sel)
-                        Text("🎚 क्लिप की आवाज़ और ज़ूम", style = MaterialTheme.typography.titleSmall)
+                        Text("🎚 क्लिप: आवाज़, ज़ूम, घुमाना", style = MaterialTheme.typography.titleSmall)
                         if (c == null) Text("पहले timeline में कोई वीडियो clip चुनो (उस पर टैप करो)।", fontSize = 12.sp)
                         else {
                             Text("चुना हुआ: ${sel + 1}. ${c.name}", fontSize = 12.sp)
@@ -1353,6 +1359,16 @@ fun Editor(speak: (String) -> Unit) {
                                     }) { Text("${z}x", fontSize = 12.sp) }
                                 }
                             }
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    clips = clips.toMutableList().also { it[sel] = c.copy(rot = (c.rot + 90) % 360) }
+                                }) { Text("⟳ घुमाओ (${c.rot}°)", fontSize = 12.sp) }
+                                OutlinedButton(onClick = {
+                                    clips = clips.toMutableList().also { it[sel] = c.copy(flip = !c.flip) }
+                                }) { Text(if (c.flip) "⇋ उलटा: चालू" else "⇋ उलटा (mirror)", fontSize = 12.sp) }
+                            }
+                            Text("घुमाने पर 📐 साइज़ में 16:9 या 9:16 चुन लेना, तभी Export का आकार सही रहेगा।", fontSize = 11.sp)
                             Text("ज़ूम में video बीच से बड़ा होता है और किनारे कट जाते हैं। यह सिर्फ़ चुने हुए clip पर लगेगा। आवाज़ का बदलाव preview चलाने पर सुनाई देगा।", fontSize = 11.sp)
                         }
                     }
