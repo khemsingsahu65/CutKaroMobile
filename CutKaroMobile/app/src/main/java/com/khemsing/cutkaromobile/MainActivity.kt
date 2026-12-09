@@ -529,6 +529,9 @@ fun Editor(speak: (String) -> Unit) {
     var dlgIdx by remember { mutableIntStateOf(-1) }
     var panel by remember { mutableStateOf("") }
     var subDlg by remember { mutableStateOf(false) }
+    var autoDlg by remember { mutableStateOf(false) }
+    var autoName by remember { mutableStateOf("") }
+    var autoChan by remember { mutableStateOf("") }
     var subText by remember { mutableStateOf("") }
     var subSecSel by remember { mutableStateOf(1) }
     var voice by remember { mutableStateOf<File?>(null) }
@@ -835,6 +838,35 @@ fun Editor(speak: (String) -> Unit) {
         }
     }
 
+    if (autoDlg) {
+        AlertDialog(
+            onDismissRequest = { autoDlg = false },
+            title = { Text("⚡ Auto YouTube टाइटल") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("सिर्फ़ दो नाम लिखो, बाक़ी तीनों टाइटल अपने आप लग जाएँगे:\n• शुरू में बड़ी हेडलाइन (video का नाम)\n• 4 सेकंड पर चैनल का नाम\n• आख़िर में 👍 लाइक और 🔔 सब्सक्राइब", fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(value = autoName, onValueChange = { autoName = it },
+                        label = { Text("वीडियो का नाम") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = autoChan, onValueChange = { autoChan = it },
+                        label = { Text("चैनल का नाम") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val nm = autoName.trim().ifEmpty { "वीडियो का नाम" }
+                    val ch = autoChan.trim().ifEmpty { "चैनल का नाम" }
+                    val l = mutableListOf<Title>()
+                    l.add(Title(nm, 0, 3000, 2))
+                    l.add(Title(ch, minOf(4000L, maxOf(totalMs - 1000, 0)), 4000, 3))
+                    l.add(Title("👍 लाइक करें  🔔 $ch को सब्सक्राइब करें", maxOf(totalMs - 5000, 0), 4500, 1))
+                    titles = titles + l
+                    autoDlg = false
+                }) { Text("लगाओ") }
+            },
+            dismissButton = { TextButton(onClick = { autoDlg = false }) { Text("रद्द") } }
+        )
+    }
     if (subDlg) {
         AlertDialog(
             onDismissRequest = { subDlg = false },
@@ -1263,13 +1295,7 @@ fun Editor(speak: (String) -> Unit) {
                                 dlg = Title("यहाँ टाइटल लिखो", posMs, 3000, 0)
                             }) { Text("✚ टाइटल जोड़ो") }
                             OutlinedButton(onClick = {
-                                if (clips.isNotEmpty()) {
-                                    val l = mutableListOf<Title>()
-                                    l.add(Title("यहाँ वीडियो का नाम लिखो", 0, 3000, 2))
-                                    l.add(Title("चैनल का नाम", minOf(4000L, maxOf(totalMs - 1000, 0)), 4000, 3))
-                                    l.add(Title("👍 लाइक करें  🔔 सब्सक्राइब करें", maxOf(totalMs - 5000, 0), 4500, 1))
-                                    titles = titles + l
-                                } else status = "पहले वीडियो जोड़ो"
+                                if (clips.isNotEmpty()) autoDlg = true else status = "पहले वीडियो जोड़ो"
                             }) { Text("⚡ Auto YouTube") }
                         }
                         Spacer(Modifier.height(4.dp))
@@ -1283,7 +1309,7 @@ fun Editor(speak: (String) -> Unit) {
                                 }) { Text(e, fontSize = 20.sp) }
                             }
                         }
-                        Text("टाइटल को preview में उँगली से पकड़कर कहीं भी रखो। समय बदलना हो तो नीचे की सूची में उस टाइटल पर टैप करके शुरू वाला slider चलाओ। Auto YouTube: शुरू में हेडलाइन, बीच में चैनल का नाम, आख़िर में सब्सक्राइब।", fontSize = 11.sp)
+                        Text("टाइटल को preview में उँगली से पकड़कर कहीं भी रखो। समय बदलना हो तो नीचे की सूची में उस टाइटल पर टैप करके शुरू वाला slider चलाओ। Auto YouTube: video और चैनल का नाम पूछकर हेडलाइन, चैनल नाम और सब्सक्राइब अपने आप लगाता है।", fontSize = 11.sp)
                         Spacer(Modifier.height(6.dp))
                         titles.forEachIndexed { i, t ->
                             OutlinedButton(
