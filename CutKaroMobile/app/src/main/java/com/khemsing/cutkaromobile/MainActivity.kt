@@ -31,6 +31,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -85,6 +89,13 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import android.Manifest
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -111,7 +122,7 @@ fun natCompare(a: String, b: String): Int {
 }
 
 data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false)
-data class Title(val text: String, val startMs: Long, val durMs: Long, val style: Int)
+data class Title(val text: String, val startMs: Long, val durMs: Long, val style: Int, val px: Float = -2f, val py: Float = -2f)
 /** वीडियो के ऊपर लगने वाली फोटो / लोगो। x, y: -1..1 (बीच = 0), size: चौड़ाई का हिस्सा */
 data class Pic(val uri: Uri, val name: String, val startMs: Long, val durMs: Long, val x: Float, val y: Float, val size: Float)
 data class Snap(val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>)
@@ -249,7 +260,8 @@ class FrameOverlay(private val titles: List<Title>, private val pics: List<Pair<
         tp.color = st.fg
         tp.typeface = if (st.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         val maxW = (w * 0.9f).toInt().coerceAtLeast(10)
-        val left = st.pos == 2
+        val custom = t.px > -1.5f
+        val left = st.pos == 2 && !custom
         val layout = StaticLayout.Builder.obtain(t.text, 0, t.text.length, tp, maxW)
             .setAlignment(if (left) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_CENTER)
             .build()
@@ -257,8 +269,8 @@ class FrameOverlay(private val titles: List<Title>, private val pics: List<Pair<
         for (i in 0 until layout.lineCount) mw = maxOf(mw, layout.getLineWidth(i))
         val pad = tp.textSize * 0.25f
         val lh = layout.height.toFloat()
-        val ox = if (left) w * 0.04f + pad else (w - maxW) / 2f
-        val oy = when (st.pos) {
+        val ox = if (custom) w * (1f + t.px) / 2f - maxW / 2f else if (left) w * 0.04f + pad else (w - maxW) / 2f
+        val oy = if (custom) h * (1f - t.py) / 2f - lh / 2f else when (st.pos) {
             1 -> h * 0.08f + pad
             2 -> h * 0.80f - lh
             3 -> (h - lh) / 2f
@@ -318,6 +330,58 @@ class FadeOverlay(private val totalMs: Long, private val inMs: Long, private val
     }
 }
 
+/** माइक से आवाज़ रिकॉर्ड (PCM) और उसे WAV बनाना, शुरू में चुप्पी जोड़कर ताकि वो टाइमलाइन पर सही जगह बजे */
+class VoiceRec {
+    val sr = 44100
+    @Volatile private var running = false
+    private var th: Thread? = null
+    private var rec: AudioRecord? = null
+
+    @Suppress("MissingPermission")
+    fun start(pcm: File) {
+        val min = AudioRecord.getMinBufferSize(sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val r = AudioRecord(MediaRecorder.AudioSource.MIC, sr, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT, maxOf(min, sr))
+        r.startRecording()
+        rec = r
+        running = true
+        th = Thread {
+            val buf = ByteArray(4096)
+            FileOutputStream(pcm).use { o ->
+                while (running) {
+                    val n = r.read(buf, 0, buf.size)
+                    if (n > 0) o.write(buf, 0, n)
+                }
+            }
+        }.also { it.start() }
+    }
+
+    fun stop() {
+        running = false
+        try { th?.join() } catch (_: Exception) {}
+        try { rec?.stop() } catch (_: Exception) {}
+        try { rec?.release() } catch (_: Exception) {}
+        rec = null
+    }
+
+    fun writeWav(pcm: File, out: File, silenceMs: Long) {
+        val silence = (sr.toLong() * silenceMs / 1000) * 2
+        val data = silence + pcm.length()
+        val h = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+        h.put("RIFF".toByteArray()); h.putInt((36 + data).toInt()); h.put("WAVE".toByteArray())
+        h.put("fmt ".toByteArray()); h.putInt(16); h.putShort(1); h.putShort(1)
+        h.putInt(sr); h.putInt(sr * 2); h.putShort(2); h.putShort(16)
+        h.put("data".toByteArray()); h.putInt(data.toInt())
+        FileOutputStream(out).use { o ->
+            o.write(h.array())
+            val z = ByteArray(8192)
+            var left = silence
+            while (left > 0) { val n = minOf(left, z.size.toLong()).toInt(); o.write(z, 0, n); left -= n }
+            pcm.inputStream().use { it.copyTo(o) }
+        }
+    }
+}
+
 class Saved(
     val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>, val music: Uri?, val musicName: String,
     val vol: Float, val fmt: Int, val look: Int
@@ -336,7 +400,7 @@ fun saveState(
         }
         val ta = JSONArray()
         titles.forEach {
-            ta.put(JSONObject().put("t", it.text).put("s", it.startMs).put("d", it.durMs).put("y", it.style))
+            ta.put(JSONObject().put("t", it.text).put("s", it.startMs).put("d", it.durMs).put("y", it.style).put("px", it.px.toDouble()).put("py", it.py.toDouble()))
         }
         val pa = JSONArray()
         pics.forEach {
@@ -368,7 +432,8 @@ fun loadState(ctx: Context): Saved? = try {
         val titles = mutableListOf<Title>()
         for (i in 0 until ta.length()) {
             val t = ta.getJSONObject(i)
-            titles.add(Title(t.getString("t"), t.getLong("s"), t.getLong("d"), t.getInt("y").coerceIn(0, styles.size - 1)))
+            titles.add(Title(t.getString("t"), t.getLong("s"), t.getLong("d"), t.getInt("y").coerceIn(0, styles.size - 1),
+                t.optDouble("px", -2.0).toFloat(), t.optDouble("py", -2.0).toFloat()))
         }
         val pics = mutableListOf<Pic>()
         val pa = o.optJSONArray("pics")
@@ -456,6 +521,14 @@ fun Editor(speak: (String) -> Unit) {
     var dlg by remember { mutableStateOf<Title?>(null) }
     var dlgIdx by remember { mutableIntStateOf(-1) }
     var panel by remember { mutableStateOf("") }
+    var voice by remember { mutableStateOf<File?>(null) }
+    var voiceStart by remember { mutableStateOf(0L) }
+    var voiceDur by remember { mutableStateOf(0L) }
+    var voiceVol by remember { mutableStateOf(1f) }
+    var voiceVer by remember { mutableStateOf(0) }
+    var recording by remember { mutableStateOf(false) }
+    var recStartMs by remember { mutableStateOf(0L) }
+    val recorder = remember { VoiceRec() }
     var fadeInSel by remember { mutableIntStateOf(0) }
     var fadeOutSel by remember { mutableIntStateOf(0) }
     var srcAspect by remember { mutableFloatStateOf(16f / 9f) }
@@ -464,12 +537,13 @@ fun Editor(speak: (String) -> Unit) {
 
     val player = remember { ExoPlayer.Builder(ctx).build() }
     val musicPlayer = remember { ExoPlayer.Builder(ctx).build() }
+    val voicePlayer = remember { ExoPlayer.Builder(ctx).build() }
     DisposableEffect(Unit) {
         val l = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
         }
         player.addListener(l)
-        onDispose { player.removeListener(l); player.release(); musicPlayer.release() }
+        onDispose { player.removeListener(l); player.release(); musicPlayer.release(); voicePlayer.release(); recorder.stop() }
     }
 
     fun idxAt(ms: Long): Int {
@@ -589,10 +663,57 @@ fun Editor(speak: (String) -> Unit) {
     fun gotoMs(ms: Long) { scope.launch { scroll.scrollTo((ms * pxPerMs).toInt()) } }
     fun gotoClip(i: Int, list: List<Clip>) { gotoMs(startIn(list, i) + 1) }
 
+    LaunchedEffect(voiceVer) {
+        val v = voice
+        if (v != null) {
+            voicePlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(v)))
+            voicePlayer.prepare()
+        } else voicePlayer.clearMediaItems()
+    }
+    LaunchedEffect(voiceVol) { voicePlayer.volume = voiceVol }
+    LaunchedEffect(playing, voiceVer, recording) {
+        if (voice != null && !recording) {
+            if (playing) { voicePlayer.seekTo(posNow); voicePlayer.play() } else voicePlayer.pause()
+        } else voicePlayer.pause()
+    }
+
+    fun startRec() {
+        if (clips.isEmpty()) { status = "पहले वीडियो जोड़ो"; return }
+        try {
+            recStartMs = posNow
+            recorder.start(File(ctx.cacheDir, "voice.pcm"))
+            recording = true
+            player.play()
+            status = "🎙 रिकॉर्ड हो रहा है… बोलो"
+        } catch (e: Exception) {
+            status = "माइक चालू नहीं हो पाया: ${e.message}"
+        }
+    }
+    fun stopRec() {
+        recorder.stop()
+        player.pause()
+        recording = false
+        val startAt = recStartMs
+        scope.launch {
+            val f = File(ctx.filesDir, "voice_${System.currentTimeMillis()}.wav")
+            val dur = withContext(Dispatchers.IO) {
+                val pcm = File(ctx.cacheDir, "voice.pcm")
+                recorder.writeWav(pcm, f, startAt)
+                pcm.length() / 2 * 1000 / recorder.sr
+            }
+            voice?.delete()
+            voice = f; voiceStart = startAt; voiceDur = dur; voiceVer++
+            status = "आवाज़ जुड़ गई ✓ (${dur / 1000} सेकंड)"
+        }
+    }
+    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) startRec() else status = "माइक की अनुमति दो, तभी रिकॉर्ड होगा"
+    }
+
     fun doExport() {
         if (clips.isEmpty() || exporting) return
         player.pause()
-        musicPlayer.pause()
+        musicPlayer.pause(); voicePlayer.pause()
         exporting = true; progress = 0f; status = "Export चल रहा है…"
         scope.launch {
             try {
@@ -616,6 +737,14 @@ fun Editor(speak: (String) -> Unit) {
                     val ai = EditedMediaItem.Builder(MediaItem.fromUri(mu))
                         .setEffects(Effects(listOf<AudioProcessor>(vp), listOf<Effect>())).build()
                     seqs.add(EditedMediaItemSequence.Builder().addItem(ai).setIsLooping(true).build())
+                }
+                voice?.let { vf ->
+                    val vp2 = ChannelMixingAudioProcessor()
+                    vp2.putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(voiceVol))
+                    vp2.putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(voiceVol))
+                    val vi = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(vf)))
+                        .setEffects(Effects(listOf<AudioProcessor>(vp2), listOf<Effect>())).build()
+                    seqs.add(EditedMediaItemSequence.Builder().addItem(vi).build())
                 }
                 val vfx = mutableListOf<Effect>()
                 when (fmtSel) {
@@ -745,7 +874,9 @@ fun Editor(speak: (String) -> Unit) {
                     modifier = Modifier.fillMaxSize()
                 )
                 // फोटो / लोगो
-                for (p in pics) {
+                val bwPx = with(density) { bw.toPx() }
+                val bhPx = with(density) { bh.toPx() }
+                pics.forEachIndexed { pi, p ->
                     if (posMs >= p.startMs && posMs < p.startMs + p.durMs) {
                         val b = previewBmps[p.uri.toString()]
                         if (b != null) {
@@ -755,7 +886,20 @@ fun Editor(speak: (String) -> Unit) {
                                 b.asImageBitmap(), null,
                                 Modifier.align(Alignment.TopStart)
                                     .offset(x = bw * (1f + p.x) / 2f - pw / 2f, y = bh * (1f - p.y) / 2f - ph / 2f)
-                                    .width(pw),
+                                    .width(pw)
+                                    .pointerInput(pi) {
+                                        detectTransformGestures { _, pan, zoom, _ ->
+                                            val cur = pics.getOrNull(pi) ?: return@detectTransformGestures
+                                            picSel = pi
+                                            pics = pics.toMutableList().also {
+                                                it[pi] = cur.copy(
+                                                    x = (cur.x + pan.x / bwPx * 2f).coerceIn(-1f, 1f),
+                                                    y = (cur.y - pan.y / bhPx * 2f).coerceIn(-1f, 1f),
+                                                    size = (cur.size * zoom).coerceIn(0.05f, 1f)
+                                                )
+                                            }
+                                        }
+                                    },
                                 contentScale = ContentScale.Fit
                             )
                         }
@@ -772,18 +916,41 @@ fun Editor(speak: (String) -> Unit) {
                         3 -> Alignment.Center
                         else -> Alignment.BottomCenter
                     }
+                    val ti = titles.indexOfFirst { it === activeT }
+                    val custom = activeT.px > -1.5f
+                    val tmod = if (custom) Modifier.align(Alignment.Center).offset(x = bw * activeT.px / 2f, y = -bh * activeT.py / 2f)
+                    else Modifier.align(al).padding(horizontal = 6.dp, vertical = bh * 0.06f)
                     Text(
                         activeT.text,
-                        Modifier.align(al).padding(horizontal = 6.dp, vertical = bh * 0.06f)
-                            .background(Color(st.bg)).padding(horizontal = 4.dp),
+                        tmod.pointerInput(ti) {
+                            detectDragGestures { _, d ->
+                                val cur = titles.getOrNull(ti) ?: return@detectDragGestures
+                                val sx = if (cur.px > -1.5f) cur.px else 0f
+                                val sy = if (cur.py > -1.5f) cur.py else when (styles[cur.style].pos) { 1 -> 0.84f; 2 -> -0.6f; 3 -> 0f; else -> -0.8f }
+                                titles = titles.toMutableList().also {
+                                    it[ti] = cur.copy(
+                                        px = (sx + d.x / bwPx * 2f).coerceIn(-1f, 1f),
+                                        py = (sy - d.y / bhPx * 2f).coerceIn(-1f, 1f)
+                                    )
+                                }
+                            }
+                        }.background(Color(st.bg)).padding(horizontal = 4.dp),
                         color = Color(st.fg), fontSize = (base * st.sizePx / 1080f).sp, textAlign = TextAlign.Center,
                         fontWeight = if (st.bold) FontWeight.Bold else FontWeight.Normal,
                         style = if (st.outline) TextStyle(shadow = Shadow(Color.Black, blurRadius = 8f)) else TextStyle.Default
                     )
                 }
+                // फेड (live)
+                val fi = fadeMs[fadeInSel]
+                val fo = fadeMs[fadeOutSel]
+                var fa = 0f
+                if (fi > 0 && posMs < fi) fa = 1f - posMs.toFloat() / fi
+                if (fo > 0 && posMs > totalMs - fo) fa = maxOf(fa, (posMs - (totalMs - fo)).toFloat() / fo)
+                if (fa > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = fa.coerceIn(0f, 1f))))
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Text("👆 preview में फोटो/टाइटल को उँगली से खिसकाओ; फोटो को दो उँगलियों से बड़ा-छोटा करो।", fontSize = 10.sp)
+        Spacer(Modifier.height(2.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = {
                 if (clips.isEmpty()) return@Button
@@ -800,7 +967,7 @@ fun Editor(speak: (String) -> Unit) {
         Spacer(Modifier.height(4.dp))
 
         // ---- Multi Timeline ----
-        val tlH = 84 + (if (pics.isNotEmpty()) 28 else 0) + (if (titles.isNotEmpty()) 28 else 0) + (if (music != null) 28 else 0)
+        val tlH = 84 + (if (pics.isNotEmpty()) 28 else 0) + (if (titles.isNotEmpty()) 28 else 0) + (if (music != null) 28 else 0) + (if (voice != null) 28 else 0)
         BoxWithConstraints(Modifier.fillMaxWidth().height(tlH.dp).background(Color(0xFF0D1B2A))) {
             val half = maxWidth / 2
             Column(Modifier.horizontalScroll(scroll).padding(start = half, end = half)) {
@@ -815,6 +982,16 @@ fun Editor(speak: (String) -> Unit) {
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (i == picSel) Color(0xFFFFA000) else Color(0xFFEF6C00))
                                     .clickable { picSel = i; panel = "ovl" }
+                                    .pointerInput(i) {
+                                        detectDragGesturesAfterLongPress(onDragStart = { picSel = i }) { ch, d ->
+                                            ch.consume()
+                                            val cur = pics.getOrNull(i) ?: return@detectDragGesturesAfterLongPress
+                                            val dMs = (d.x / density / DP_PER_SEC * 1000f).toLong()
+                                            pics = pics.toMutableList().also {
+                                                it[i] = cur.copy(startMs = (cur.startMs + dMs).coerceIn(0L, maxOf(totalMs - 500, 0L)))
+                                            }
+                                        }
+                                    }
                             ) {
                                 Text("🖼 ${p.name}", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                     fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
@@ -867,6 +1044,16 @@ fun Editor(speak: (String) -> Unit) {
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(Color(0xFF8E24AA))
                                     .clickable { dlgIdx = i; dlg = t }
+                                    .pointerInput(i) {
+                                        detectDragGesturesAfterLongPress { ch, d ->
+                                            ch.consume()
+                                            val cur = titles.getOrNull(i) ?: return@detectDragGesturesAfterLongPress
+                                            val dMs = (d.x / density / DP_PER_SEC * 1000f).toLong()
+                                            titles = titles.toMutableList().also {
+                                                it[i] = cur.copy(startMs = (cur.startMs + dMs).coerceIn(0L, maxOf(totalMs - 500, 0L)))
+                                            }
+                                        }
+                                    }
                             ) {
                                 Text("T ${t.text}", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                     fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
@@ -878,6 +1065,18 @@ fun Editor(speak: (String) -> Unit) {
                     Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
                         Box(Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF2E7D32))) {
                             Text("🎵 $musicName", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
+                        }
+                    }
+                }
+                if (voice != null) {
+                    Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
+                        Box(
+                            Modifier.offset(x = (voiceStart / 1000f * DP_PER_SEC).dp)
+                                .width((voiceDur / 1000f * DP_PER_SEC).dp)
+                                .fillMaxHeight().padding(2.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF1565C0))
+                        ) {
+                            Text("🎙 आवाज़", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                 fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
                         }
                     }
@@ -1022,7 +1221,7 @@ fun Editor(speak: (String) -> Unit) {
                                 }) { Text(e, fontSize = 20.sp) }
                             }
                         }
-                        Text("टाइटल पीली लाइन की जगह पर जुड़ता है। Auto YouTube: शुरू में हेडलाइन, बीच में चैनल का नाम, आख़िर में सब्सक्राइब।", fontSize = 11.sp)
+                        Text("टाइटल को preview में उँगली से पकड़कर कहीं भी रखो। timeline की बैंगनी पट्टी को देर तक दबाकर समय में खिसकाओ। Auto YouTube: शुरू में हेडलाइन, बीच में चैनल का नाम, आख़िर में सब्सक्राइब।", fontSize = 11.sp)
                         Spacer(Modifier.height(6.dp))
                         titles.forEachIndexed { i, t ->
                             OutlinedButton(
@@ -1041,7 +1240,7 @@ fun Editor(speak: (String) -> Unit) {
                             fun upd(n: Pic) { pics = pics.toMutableList().also { it[picSel] = n } }
                             Spacer(Modifier.height(4.dp))
                             Text("चुनी हुई: ${picSel + 1}. ${p.name}", fontSize = 12.sp)
-                            Text("कहाँ लगे (टैप करो)", fontSize = 12.sp)
+                            Text("कहाँ लगे: preview में उँगली से खिसकाओ, या यहाँ टैप करो। timeline की पट्टी को देर तक दबाकर आगे-पीछे खिसका सकते हो।", fontSize = 12.sp)
                             val gx = listOf(-0.65f, 0f, 0.65f)
                             val gy = listOf(0.65f, 0f, -0.65f)
                             val arrows = listOf(listOf("↖", "⬆", "↗"), listOf("⬅", "●", "➡"), listOf("↙", "⬇", "↘"))
@@ -1121,6 +1320,23 @@ fun Editor(speak: (String) -> Unit) {
                             Text("संगीत की आवाज़: ${(musicVol * 100).toInt()}%", fontSize = 12.sp)
                             Slider(value = musicVol, onValueChange = { musicVol = it }, valueRange = 0f..1f)
                         } else Text("अभी कोई संगीत नहीं है।", fontSize = 12.sp)
+                        Spacer(Modifier.height(10.dp))
+                        Text("🎙 अपनी आवाज़ (Voice-over)", style = MaterialTheme.typography.titleSmall)
+                        Text("पीली लाइन को जहाँ से बोलना शुरू करना है वहाँ रखो, फिर बटन दबाओ। video चलेगा और तुम बोलते जाओ। Earphone लगाकर रिकॉर्ड करो, वरना speaker की आवाज़ भी रिकॉर्ड हो जाएगी।", fontSize = 11.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (!recording) Button(onClick = {
+                                if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startRec()
+                                else micPerm.launch(Manifest.permission.RECORD_AUDIO)
+                            }) { Text("🎙 रिकॉर्ड शुरू") }
+                            else Button(onClick = { stopRec() }) { Text("⏹ रिकॉर्ड रोको") }
+                            if (voice != null && !recording) OutlinedButton(onClick = { voice?.delete(); voice = null; voiceVer++ }) { Text("✕ आवाज़ हटाओ") }
+                        }
+                        if (voice != null) {
+                            Text("आवाज़ की तेज़ी: ${(voiceVol * 100).toInt()}%", fontSize = 12.sp)
+                            Slider(value = voiceVol, onValueChange = { voiceVol = it }, valueRange = 0f..2f)
+                            Text("नई रिकॉर्डिंग पुरानी आवाज़ की जगह ले लेगी। नीला पट्टा timeline में दिखेगा।", fontSize = 11.sp)
+                        }
                         val c = clips.getOrNull(sel)
                         if (c != null) {
                             Spacer(Modifier.height(6.dp))
