@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -76,6 +77,7 @@ import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbAdjustment
 import androidx.media3.effect.RgbFilter
 import androidx.media3.effect.SpeedChangeEffect
+import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.effect.TextureOverlay
 import androidx.media3.exoplayer.ExoPlayer
@@ -123,7 +125,7 @@ fun natCompare(a: String, b: String): Int {
     return (a.length - i) - (b.length - j)
 }
 
-data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false, val speed: Float = 1f)
+data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false, val speed: Float = 1f, val vol: Float = 1f, val zoom: Float = 1f)
 data class Title(val text: String, val startMs: Long, val durMs: Long, val style: Int, val px: Float = -2f, val py: Float = -2f)
 /** वीडियो के ऊपर लगने वाली फोटो / लोगो। x, y: -1..1 (बीच = 0), size: चौड़ाई का हिस्सा */
 data class Pic(val uri: Uri, val name: String, val startMs: Long, val durMs: Long, val x: Float, val y: Float, val size: Float)
@@ -401,7 +403,7 @@ fun saveState(
         val ca = JSONArray()
         clips.forEach {
             ca.put(JSONObject().put("u", it.uri.toString()).put("n", it.name).put("d", it.durMs)
-                .put("s", it.startMs).put("e", it.endMs).put("m", it.mute).put("v", it.speed.toDouble()))
+                .put("s", it.startMs).put("e", it.endMs).put("m", it.mute).put("v", it.speed.toDouble()).put("g", it.vol.toDouble()).put("z", it.zoom.toDouble()))
         }
         val ta = JSONArray()
         titles.forEach {
@@ -431,7 +433,7 @@ fun loadState(ctx: Context): Saved? = try {
         for (i in 0 until ca.length()) {
             val c = ca.getJSONObject(i)
             val u = Uri.parse(c.getString("u"))
-            if (canOpen(ctx, u)) clips.add(Clip(u, c.getString("n"), c.getLong("d"), c.getLong("s"), c.getLong("e"), c.getBoolean("m"), c.optDouble("v", 1.0).toFloat()))
+            if (canOpen(ctx, u)) clips.add(Clip(u, c.getString("n"), c.getLong("d"), c.getLong("s"), c.getLong("e"), c.getBoolean("m"), c.optDouble("v", 1.0).toFloat(), c.optDouble("g", 1.0).toFloat(), c.optDouble("z", 1.0).toFloat()))
         }
         val ta = o.getJSONArray("titles")
         val titles = mutableListOf<Title>()
@@ -634,6 +636,8 @@ fun Editor(speak: (String) -> Unit) {
             delay(40)
             val spd = clipsNow.getOrNull(player.currentMediaItemIndex)?.speed ?: 1f
             if (player.playbackParameters.speed != spd) player.setPlaybackSpeed(spd)
+            val cv = clipsNow.getOrNull(player.currentMediaItemIndex)?.vol ?: 1f
+            if (player.volume != cv) player.volume = cv
             if (clipsNow.isNotEmpty() && player.isPlaying && !scroll.isScrollInProgress) {
                 scroll.scrollTo((globalPos() * pxPerMs).toInt())
             }
@@ -739,12 +743,25 @@ fun Editor(speak: (String) -> Unit) {
                                 .setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
                         ).build()
                     ).setRemoveAudio(c.mute).apply {
+                        val ap = mutableListOf<AudioProcessor>()
+                        val vf = mutableListOf<Effect>()
                         if (c.speed != 1f) {
                             val sn = SonicAudioProcessor()
                             sn.setSpeed(c.speed)
                             sn.setPitch(1f)
-                            setEffects(Effects(listOf<AudioProcessor>(sn), listOf<Effect>(SpeedChangeEffect(c.speed))))
+                            ap.add(sn)
+                            vf.add(SpeedChangeEffect(c.speed))
                         }
+                        if (c.vol != 1f) {
+                            val cm = ChannelMixingAudioProcessor()
+                            cm.putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(c.vol))
+                            cm.putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(c.vol))
+                            ap.add(cm)
+                        }
+                        if (c.zoom != 1f) {
+                            vf.add(ScaleAndRotateTransformation.Builder().setScale(c.zoom, c.zoom).build())
+                        }
+                        if (ap.isNotEmpty() || vf.isNotEmpty()) setEffects(Effects(ap, vf))
                     }.build()
                 }
                 val seq = EditedMediaItemSequence.Builder().apply { items.forEach { addItem(it) } }.build()
@@ -890,7 +907,10 @@ fun Editor(speak: (String) -> Unit) {
                     update = {
                         it.resizeMode = if (fmtSel == 0) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        val z = clips.getOrNull(sel)?.zoom ?: 1f
+                        scaleX = z; scaleY = z
+                    }
                 )
                 // फोटो / लोगो
                 val bwPx = with(density) { bw.toPx() }
@@ -1311,6 +1331,31 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         ChipRow(looks, lookSel) { lookSel = it }
                     }
+                    "clipfx" -> {
+                        val c = clips.getOrNull(sel)
+                        Text("🎚 क्लिप की आवाज़ और ज़ूम", style = MaterialTheme.typography.titleSmall)
+                        if (c == null) Text("पहले timeline में कोई वीडियो clip चुनो (उस पर टैप करो)।", fontSize = 12.sp)
+                        else {
+                            Text("चुना हुआ: ${sel + 1}. ${c.name}", fontSize = 12.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Text("इस clip की आवाज़: ${(c.vol * 100).toInt()}%", fontSize = 12.sp)
+                            Slider(value = c.vol, valueRange = 0f..1f, onValueChange = { v ->
+                                clips = clips.toMutableList().also { it[sel] = c.copy(vol = v) }
+                            })
+                            Text("ज़ूम: ${"%.2f".format(c.zoom)}x", fontSize = 12.sp)
+                            Slider(value = c.zoom, valueRange = 1f..3f, onValueChange = { v ->
+                                clips = clips.toMutableList().also { it[sel] = c.copy(zoom = v) }
+                            })
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(1f, 1.25f, 1.5f, 2f).forEach { z ->
+                                    OutlinedButton(onClick = {
+                                        clips = clips.toMutableList().also { it[sel] = c.copy(zoom = z) }
+                                    }) { Text("${z}x", fontSize = 12.sp) }
+                                }
+                            }
+                            Text("ज़ूम में video बीच से बड़ा होता है और किनारे कट जाते हैं। यह सिर्फ़ चुने हुए clip पर लगेगा। आवाज़ का बदलाव preview चलाने पर सुनाई देगा।", fontSize = 11.sp)
+                        }
+                    }
                     "spd" -> {
                         val c = clips.getOrNull(sel)
                         Text("⏩ स्पीड", style = MaterialTheme.typography.titleSmall)
@@ -1414,6 +1459,7 @@ fun Editor(speak: (String) -> Unit) {
             ToolBtn("🎨", "रंग", panel == "look") { tg("look") }
             ToolBtn("📐", "साइज़", panel == "fmt") { tg("fmt") }
             ToolBtn("⏩", "स्पीड", panel == "spd") { tg("spd") }
+            ToolBtn("🎚", "आवाज़/ज़ूम", panel == "clipfx") { tg("clipfx") }
             ToolBtn("✨", "फेड", panel == "fx") { tg("fx") }
             ToolBtn("🎵", "संगीत", panel == "audio") { tg("audio") }
             ToolBtn("⬇", "Export", panel == "exp") { tg("exp") }
