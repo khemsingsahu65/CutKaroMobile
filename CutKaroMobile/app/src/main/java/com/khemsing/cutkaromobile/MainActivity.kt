@@ -759,6 +759,12 @@ fun Editor(speak: (String) -> Unit) {
     var fmtSel by remember { mutableIntStateOf(saved?.fmt ?: 0) }
     var lookSel by remember { mutableIntStateOf(saved?.look ?: 0) }
     var hist by remember { mutableStateOf(listOf(Snap(clips, titles, pics))) }
+    var redoStack by remember { mutableStateOf(listOf<Snap>()) }
+    var cat by remember { mutableStateOf("") }
+    var thumbText by remember { mutableStateOf("") }
+    var thumbColor by remember { mutableStateOf(0) }
+    var thumbPos by remember { mutableStateOf(0) }
+    var thumbBusy by remember { mutableStateOf(false) }
     var dlg by remember { mutableStateOf<Title?>(null) }
     var dlgIdx by remember { mutableIntStateOf(-1) }
     var panel by remember { mutableStateOf("") }
@@ -923,7 +929,7 @@ fun Editor(speak: (String) -> Unit) {
     LaunchedEffect(clips, titles, pics) {
         delay(500)
         val cur = Snap(clips, titles, pics)
-        if (hist.lastOrNull() != cur) hist = (hist + cur).takeLast(30)
+        if (hist.lastOrNull() != cur) { hist = (hist + cur).takeLast(30); redoStack = emptyList() }
     }
 
     fun gotoMs(ms: Long) { scope.launch { scroll.scrollTo((ms * pxPerMs).toInt()) } }
@@ -1330,13 +1336,14 @@ fun Editor(speak: (String) -> Unit) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp)) {
         // ======== ऊपर का टिका हुआ हिस्सा: नाम, preview, play, timeline ========
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.ic_logo), null, Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.ic_logo), null, Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)))
             Spacer(Modifier.width(8.dp))
-            Text("CutKaro Mobile", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            OutlinedButton(
+            Text("CutKaro", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(
                 onClick = {
                     if (hist.size > 1) {
+                        redoStack = redoStack + hist.last()
                         val l = hist.dropLast(1)
                         hist = l
                         clips = l.last().clips; titles = l.last().titles; pics = l.last().pics
@@ -1344,7 +1351,23 @@ fun Editor(speak: (String) -> Unit) {
                     }
                 },
                 enabled = hist.size > 1
-            ) { Text("↶ वापस", fontSize = 12.sp) }
+            ) { Text("↶", fontSize = 24.sp) }
+            TextButton(
+                onClick = {
+                    if (redoStack.isNotEmpty()) {
+                        val sn = redoStack.last()
+                        redoStack = redoStack.dropLast(1)
+                        hist = hist + sn
+                        clips = sn.clips; titles = sn.titles; pics = sn.pics
+                        lockedSel = null; picSel = -1
+                    }
+                },
+                enabled = redoStack.isNotEmpty()
+            ) { Text("↷", fontSize = 24.sp) }
+            Button(
+                onClick = { panel = "exp"; cat = "" },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E88E5), contentColor = Color.White)
+            ) { Text("Export") }
         }
         Spacer(Modifier.height(4.dp))
 
@@ -1443,20 +1466,26 @@ fun Editor(speak: (String) -> Unit) {
                 if (fa > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = fa.coerceIn(0f, 1f))))
             }
         }
-        Text("👆 preview में फोटो/टाइटल को उँगली से खिसकाओ; फोटो को दो उँगलियों से बड़ा-छोटा करो।", fontSize = 10.sp)
         Spacer(Modifier.height(2.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = {
-                if (clips.isEmpty()) return@Button
-                if (player.isPlaying) player.pause()
-                else {
-                    if (player.playbackState == Player.STATE_ENDED || posMs >= totalMs - 100) {
-                        scope.launch { scroll.scrollTo(0) }; seekGlobal(0)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("${fmt(posMs)}/${fmt(totalMs)}", fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Button(
+                onClick = {
+                    if (clips.isEmpty()) return@Button
+                    if (player.isPlaying) player.pause()
+                    else {
+                        if (player.playbackState == Player.STATE_ENDED || posMs >= totalMs - 100) {
+                            scope.launch { scroll.scrollTo(0) }; seekGlobal(0)
+                        }
+                        player.play()
                     }
-                    player.play()
-                }
-            }) { Text(if (playing) "⏸ रोको" else "▶ चलाओ") }
-            Text("${fmt(posMs)} / ${fmt(totalMs)}")
+                },
+                shape = androidx.compose.foundation.shape.CircleShape,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.size(46.dp)
+            ) { Text(if (playing) "⏸" else "▶", fontSize = 20.sp) }
+            Text(formats[fmtSel], fontSize = 12.sp, textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f).clickable { cat = "fx"; panel = "fmt" })
         }
         Spacer(Modifier.height(4.dp))
 
@@ -1517,6 +1546,12 @@ fun Editor(speak: (String) -> Unit) {
                             )
                         }
                     }
+                    Box(
+                        Modifier.width(56.dp).fillMaxHeight().padding(2.dp)
+                            .clip(RoundedCornerShape(6.dp)).background(Color(0xFF1E88E5))
+                            .clickable { picker.launch(arrayOf("video/*")) },
+                        contentAlignment = Alignment.Center
+                    ) { Text("＋", fontSize = 26.sp, color = Color.White) }
                 }
                 if (titles.isNotEmpty()) {
                     Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
@@ -1555,6 +1590,13 @@ fun Editor(speak: (String) -> Unit) {
                         }
                     }
                 }
+            }
+            Column(Modifier.align(Alignment.TopStart).width(30.dp).background(Color(0xE60D1B2A))) {
+                if (pics.isNotEmpty()) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🖼", fontSize = 14.sp) }
+                Box(Modifier.height(80.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🎞", fontSize = 16.sp) }
+                if (titles.isNotEmpty()) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🅣", fontSize = 14.sp) }
+                if (music != null) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🎵", fontSize = 14.sp) }
+                if (voice != null) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🎙", fontSize = 14.sp) }
             }
             Box(Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color(0xFFFFEB3B)))
         }
@@ -1949,6 +1991,105 @@ fun Editor(speak: (String) -> Unit) {
                             }
                         }
                     }
+                    "thumb" -> {
+                        Text("🖼 YouTube Thumbnail", style = MaterialTheme.typography.titleSmall)
+                        Text("पीली लाइन को सबसे अच्छे frame पर रखो। उस समय जो फोटो/लोगो/टाइटल/कैप्शन दिख रहे हैं वे भी thumbnail में आएँगे। ऊपर से बड़ा हेडलाइन भी लिख सकते हो।", fontSize = 11.sp)
+                        Spacer(Modifier.height(4.dp))
+                        OutlinedTextField(value = thumbText, onValueChange = { thumbText = it },
+                            label = { Text("Thumbnail की बड़ी हेडलाइन (चाहो तो)") }, modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(4.dp))
+                        Text("रंग", fontSize = 12.sp)
+                        ChipRow(listOf("पीला", "सफ़ेद", "लाल"), thumbColor) { thumbColor = it }
+                        Text("जगह", fontSize = 12.sp)
+                        ChipRow(listOf("ऊपर", "बीच में", "नीचे"), thumbPos) { thumbPos = it }
+                        Spacer(Modifier.height(6.dp))
+                        Button(onClick = {
+                            val c = clips.getOrNull(sel)
+                            if (c == null) { status = "पहले कोई clip चुनो" }
+                            else if (!thumbBusy) {
+                                thumbBusy = true
+                                val srcUs = (c.startMs + ((posMs - startIn(clips, sel)) * c.speed).toLong()) * 1000
+                                val tNow = posMs
+                                val titlesSnap = titles
+                                val picsSnap = pics
+                                val fmtSnap = fmtSel
+                                val txt = thumbText.trim()
+                                val colSnap = thumbColor
+                                val posSnap = thumbPos
+                                scope.launch {
+                                    val ok = withContext(Dispatchers.IO) {
+                                        try {
+                                            val mr = MediaMetadataRetriever()
+                                            mr.setDataSource(ctx, c.uri)
+                                            val raw = mr.getFrameAtTime(srcUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                                            mr.release()
+                                            if (raw == null) false
+                                            else {
+                                                var bm = raw.copy(Bitmap.Config.ARGB_8888, true)
+                                                val want = when (fmtSnap) { 1 -> 16f / 9f; 2 -> 9f / 16f; 3 -> 1f; else -> 0f }
+                                                if (want > 0f) {
+                                                    val cur = bm.width.toFloat() / bm.height
+                                                    var cw = bm.width
+                                                    var ch = bm.height
+                                                    if (cur > want) cw = (bm.height * want).toInt() else ch = (bm.width / want).toInt()
+                                                    val cx = (bm.width - cw) / 2
+                                                    val cy = (bm.height - ch) / 2
+                                                    bm = Bitmap.createBitmap(bm, cx, cy, cw, ch)
+                                                    bm = bm.copy(Bitmap.Config.ARGB_8888, true)
+                                                }
+                                                val w = bm.width
+                                                val h = bm.height
+                                                val imgs = picsSnap.mapNotNull { pc -> decodeBitmap(ctx, pc.uri, 1280)?.let { Pair(pc, it) } }
+                                                val ov = FrameOverlay(titlesSnap, imgs)
+                                                ov.configure(androidx.media3.common.util.Size(w, h))
+                                                val cv = Canvas(bm)
+                                                cv.drawBitmap(ov.getBitmap(tNow * 1000L), 0f, 0f, null)
+                                                if (txt.isNotEmpty()) {
+                                                    val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
+                                                    tp.textSize = (if (w < h) w * 0.16f else h * 0.15f)
+                                                    tp.typeface = Typeface.DEFAULT_BOLD
+                                                    val maxW = (w * 0.9f).toInt()
+                                                    val lay = StaticLayout.Builder.obtain(txt, 0, txt.length, tp, maxW)
+                                                        .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+                                                    val ox = (w - maxW) / 2f
+                                                    val oy = when (posSnap) { 0 -> h * 0.05f; 1 -> (h - lay.height) / 2f; else -> h * 0.95f - lay.height }
+                                                    cv.save()
+                                                    cv.translate(ox, oy)
+                                                    tp.style = Paint.Style.STROKE
+                                                    tp.strokeWidth = tp.textSize * 0.16f
+                                                    tp.color = 0xFF000000.toInt()
+                                                    lay.draw(cv)
+                                                    tp.style = Paint.Style.FILL
+                                                    tp.color = when (colSnap) { 0 -> 0xFFFFEB3B.toInt(); 1 -> 0xFFFFFFFF.toInt(); else -> 0xFFFF1744.toInt() }
+                                                    lay.draw(cv)
+                                                    cv.restore()
+                                                }
+                                                saveFrameJpg(ctx, bm)
+                                            }
+                                        } catch (e: Exception) { false }
+                                    }
+                                    thumbBusy = false
+                                    status = if (ok) "🖼 Thumbnail Pictures/CutKaro में सेव हो गया" else "Thumbnail नहीं बन पाया"
+                                }
+                            }
+                        }, enabled = !thumbBusy, modifier = Modifier.fillMaxWidth()) { Text(if (thumbBusy) "⏳ बन रहा है…" else "🖼 Thumbnail बनाओ") }
+                    }
+                    "pre" -> {
+                        Text("🚀 एक बटन में तैयार (प्रीसेट)", style = MaterialTheme.typography.titleSmall)
+                        Text("साइज़, फेड और कैप्शन की सेटिंग एक साथ बदलती है। बाद में हर चीज़ अलग से भी बदल सकते हो।", fontSize = 11.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Button(onClick = {
+                            fmtSel = 2; fadeInSel = 1; fadeOutSel = 1; capChunk = 2; capStyle = 1
+                            status = "📱 Shorts मोड चालू: 9:16, हल्का फेड, तेज़ 2-2 शब्द वाले पीले कैप्शन"
+                        }, modifier = Modifier.fillMaxWidth()) { Text("📱 YouTube Shorts मोड") }
+                        Spacer(Modifier.height(6.dp))
+                        Button(onClick = {
+                            fmtSel = 1; fadeInSel = 2; fadeOutSel = 2; capChunk = 0; capStyle = 0
+                            status = "▶ Long video मोड चालू: 16:9, 1 सेकंड का फेड, पूरी लाइन वाले सबटाइटल"
+                        }, modifier = Modifier.fillMaxWidth()) { Text("▶ YouTube Long मोड") }
+                        Spacer(Modifier.height(6.dp))
+                        Text("इसके बाद 🤖 AI → Auto कैप्शन से कैप्शन बनाओ और ⬇ Export दबाओ।", fontSize = 11.sp)
+                    }
                     "exp" -> {
                         Text("⬇ Export", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
@@ -1957,32 +2098,11 @@ fun Editor(speak: (String) -> Unit) {
                         }
                         if (exporting) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
                         Text("बनने के बाद video Movies/CutKaro में मिलेगा और आवाज़ आएगी।", fontSize = 11.sp)
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = {
-                            val c = clips.getOrNull(sel)
-                            if (c == null) status = "पहले कोई clip चुनो"
-                            else {
-                                val srcUs = (c.startMs + ((posMs - startIn(clips, sel)) * c.speed).toLong()) * 1000
-                                scope.launch {
-                                    val ok = withContext(Dispatchers.IO) {
-                                        try {
-                                            val mr = MediaMetadataRetriever()
-                                            mr.setDataSource(ctx, c.uri)
-                                            val bm = mr.getFrameAtTime(srcUs, MediaMetadataRetriever.OPTION_CLOSEST)
-                                            mr.release()
-                                            bm != null && saveFrameJpg(ctx, bm)
-                                        } catch (e: Exception) { false }
-                                    }
-                                    status = if (ok) "🖼 Thumbnail Pictures/CutKaro में सेव हो गया" else "Thumbnail नहीं बन पाया"
-                                }
-                            }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("🖼 पीली लाइन वाले frame से Thumbnail बनाओ") }
-                        Text("YouTube के thumbnail के लिए: सबसे अच्छा frame पर पीली लाइन रखकर दबाओ।", fontSize = 11.sp)
                         Text("साइज़: ${formats[fmtSel]} • रंग: ${looks[lookSel]} • टाइटल: ${titles.size} • फोटो: ${pics.size}" +
                             (if (music != null) " • संगीत ✓" else ""), fontSize = 11.sp)
                     }
                     else -> {
-                        Text("नीचे के बटन दबाओ — हर बटन अपना अलग विकल्प खोलेगा।", fontSize = 13.sp)
+                        Text("नीचे के वर्ग (एडिट, ओवरले, टेक्स्ट, ऑडियो, AI, इफ़ेक्ट) दबाओ, फिर उनके औज़ार चुनो। ऊपर दाईं तरफ़ नीला Export बटन है।", fontSize = 13.sp)
                         Spacer(Modifier.height(4.dp))
                         Text("✚ जोड़ो: वीडियो, फोटो/लोगो, संगीत\n✂ कटाई: काटना, हटाना, आगे-पीछे\n🅣 टाइटल: लिखा हुआ, Auto YouTube\n🖼 फोटो: लोगो की जगह, साइज़, परत\n🎨 रंग • 📐 साइज़ (Shorts) • ✨ फेड • 🎵 संगीत\n⬇ Export: वीडियो तैयार करो", fontSize = 12.sp)
                     }
@@ -1993,25 +2113,60 @@ fun Editor(speak: (String) -> Unit) {
         if (status.isNotEmpty()) {
             Text(status, color = Color(0xFF8BC34A), fontSize = 12.sp, modifier = Modifier.clickable { status = "" }.padding(vertical = 2.dp))
         }
-        // ======== नीचे का बटन-पट्टा ========
+        // ======== नीचे का बटन-पट्टा (PowerDirector जैसा: ऊपर वर्ग, उनके नीचे औज़ार) ========
+        if (cat.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).background(Color(0xFF14142A), RoundedCornerShape(12.dp)),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                fun pn(k: String) { panel = if (panel == k) "" else k }
+                when (cat) {
+                    "edit" -> {
+                        ToolBtn("✂", "कटाई", panel == "cut") { pn("cut") }
+                        ToolBtn("⏩", "स्पीड", panel == "spd") { pn("spd") }
+                        ToolBtn("🎚", "आवाज़/ज़ूम", panel == "clipfx") { pn("clipfx") }
+                        ToolBtn("🎬", "वीडियो जोड़ो", panel == "add") { pn("add") }
+                    }
+                    "ovl" -> {
+                        ToolBtn("🖼", "फोटो/लोगो", panel == "ovl") { pn("ovl") }
+                    }
+                    "text" -> {
+                        ToolBtn("🅣", "टाइटल", panel == "title") { pn("title") }
+                        ToolBtn("📋", "सूची", panel == "lst") { pn("lst") }
+                        ToolBtn("📝", "सबटाइटल", false) { subDlg = true }
+                    }
+                    "audio" -> {
+                        ToolBtn("🎵", "संगीत/आवाज़", panel == "audio") { pn("audio") }
+                    }
+                    "ai" -> {
+                        ToolBtn("🤖", "Auto कैप्शन", panel == "cap") { pn("cap") }
+                        ToolBtn("⚡", "Auto YouTube", false) {
+                            if (clips.isNotEmpty()) autoDlg = true else status = "पहले वीडियो जोड़ो"
+                        }
+                        ToolBtn("🖼", "थंबनेल", panel == "thumb") { pn("thumb") }
+                        ToolBtn("🚀", "प्रीसेट", panel == "pre") { pn("pre") }
+                    }
+                    "fx" -> {
+                        ToolBtn("🎨", "रंग", panel == "look") { pn("look") }
+                        ToolBtn("✨", "फेड", panel == "fx") { pn("fx") }
+                        ToolBtn("📐", "साइज़", panel == "fmt") { pn("fmt") }
+                    }
+                    else -> {}
+                }
+            }
+            Spacer(Modifier.height(3.dp))
+        }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).background(Color(0xFF1B1B2F), RoundedCornerShape(12.dp)),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            fun tg(k: String) { panel = if (panel == k) "" else k }
-            ToolBtn("✚", "जोड़ो", panel == "add") { tg("add") }
-            ToolBtn("✂", "कटाई", panel == "cut") { tg("cut") }
-            ToolBtn("🅣", "टाइटल", panel == "title") { tg("title") }
-            ToolBtn("🖼", "फोटो/लोगो", panel == "ovl") { tg("ovl") }
-            ToolBtn("🎨", "रंग", panel == "look") { tg("look") }
-            ToolBtn("📐", "साइज़", panel == "fmt") { tg("fmt") }
-            ToolBtn("🗣", "कैप्शन", panel == "cap") { tg("cap") }
-            ToolBtn("📋", "सूची", panel == "lst") { tg("lst") }
-            ToolBtn("⏩", "स्पीड", panel == "spd") { tg("spd") }
-            ToolBtn("🎚", "आवाज़/ज़ूम", panel == "clipfx") { tg("clipfx") }
-            ToolBtn("✨", "फेड", panel == "fx") { tg("fx") }
-            ToolBtn("🎵", "संगीत", panel == "audio") { tg("audio") }
-            ToolBtn("⬇", "Export", panel == "exp") { tg("exp") }
+            fun ct(k: String) { cat = if (cat == k) "" else k; panel = "" }
+            ToolBtn("✂", "एडिट", cat == "edit") { ct("edit") }
+            ToolBtn("🖼", "ओवरले", cat == "ovl") { ct("ovl") }
+            ToolBtn("🅣", "टेक्स्ट", cat == "text") { ct("text") }
+            ToolBtn("🎵", "ऑडियो", cat == "audio") { ct("audio") }
+            ToolBtn("🤖", "AI", cat == "ai") { ct("ai") }
+            ToolBtn("🎨", "इफ़ेक्ट", cat == "fx") { ct("fx") }
         }
     }
 }
