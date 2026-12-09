@@ -1283,7 +1283,7 @@ fun Editor(speak: (String) -> Unit) {
                                 }) { Text(e, fontSize = 20.sp) }
                             }
                         }
-                        Text("टाइटल को preview में उँगली से पकड़कर कहीं भी रखो। समय बदलना हो तो नीचे की सूची में उस टाइटल पर टैप करके "शुरू" slider चलाओ। Auto YouTube: शुरू में हेडलाइन, बीच में चैनल का नाम, आख़िर में सब्सक्राइब।", fontSize = 11.sp)
+                        Text("टाइटल को preview में उँगली से पकड़कर कहीं भी रखो। समय बदलना हो तो नीचे की सूची में उस टाइटल पर टैप करके शुरू वाला slider चलाओ। Auto YouTube: शुरू में हेडलाइन, बीच में चैनल का नाम, आख़िर में सब्सक्राइब।", fontSize = 11.sp)
                         Spacer(Modifier.height(6.dp))
                         titles.forEachIndexed { i, t ->
                             OutlinedButton(
