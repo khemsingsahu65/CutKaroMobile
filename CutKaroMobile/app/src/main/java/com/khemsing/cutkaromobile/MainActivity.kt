@@ -504,6 +504,7 @@ fun Editor(speak: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val dpx = density.density
     val pxPerMs = density.density * DP_PER_SEC / 1000f
 
     val saved = remember { loadState(ctx) }
@@ -1004,7 +1005,7 @@ fun Editor(speak: (String) -> Unit) {
                                         detectDragGesturesAfterLongPress(onDragStart = { picSel = i }) { ch, d ->
                                             ch.consume()
                                             val cur = pics.getOrNull(i) ?: return@detectDragGesturesAfterLongPress
-                                            val dMs = (d.x / density / DP_PER_SEC * 1000f).toLong()
+                                            val dMs = (d.x / dpx / DP_PER_SEC * 1000f).toLong()
                                             pics = pics.toMutableList().also {
                                                 it[i] = cur.copy(startMs = (cur.startMs + dMs).coerceIn(0L, maxOf(totalMs - 500, 0L)))
                                             }
@@ -1066,7 +1067,7 @@ fun Editor(speak: (String) -> Unit) {
                                         detectDragGesturesAfterLongPress { ch, d ->
                                             ch.consume()
                                             val cur = titles.getOrNull(i) ?: return@detectDragGesturesAfterLongPress
-                                            val dMs = (d.x / density / DP_PER_SEC * 1000f).toLong()
+                                            val dMs = (d.x / dpx / DP_PER_SEC * 1000f).toLong()
                                             titles = titles.toMutableList().also {
                                                 it[i] = cur.copy(startMs = (cur.startMs + dMs).coerceIn(0L, maxOf(totalMs - 500, 0L)))
                                             }
