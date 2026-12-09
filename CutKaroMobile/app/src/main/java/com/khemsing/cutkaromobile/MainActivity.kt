@@ -67,6 +67,7 @@ import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.Brightness
 import androidx.media3.effect.Contrast
 import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbAdjustment
 import androidx.media3.effect.RgbFilter
@@ -124,8 +125,12 @@ val styles = listOf(
     TStyle("बड़ी हेडलाइन", 0xFFFFFFFF.toInt(), 0xDDD50000.toInt(), 84, true, 1),
     TStyle("लोअर थर्ड", 0xFFFFFFFF.toInt(), 0xDDFF6F00.toInt(), 52, true, 2),
     TStyle("सुनहरा", 0xFFFFD54F.toInt(), 0x99000000.toInt(), 76, true, 3),
-    TStyle("आउटलाइन", 0xFFFFFFFF.toInt(), 0x00000000, 64, true, 0, true)
+    TStyle("आउटलाइन", 0xFFFFFFFF.toInt(), 0x00000000, 64, true, 0, true),
+    TStyle("इमोजी बड़ा", 0xFFFFFFFF.toInt(), 0x00000000, 220, false, 3)
 )
+val emojis = listOf("👍", "🔔", "❤️", "🔥", "🙏", "🕉️", "😍", "⭐", "🎉", "🚩")
+val fadeOpts = listOf("बंद", "0.5 सेकंड", "1 सेकंड", "2 सेकंड")
+val fadeMs = listOf(0L, 500L, 1000L, 2000L)
 val looks = listOf("सामान्य", "चमकीला", "कॉन्ट्रास्ट", "गर्म रंग", "ब्लैक-व्हाइट")
 val formats = listOf("मूल", "16:9 YouTube", "9:16 Shorts", "1:1 चौकोर")
 
@@ -281,6 +286,38 @@ class FrameOverlay(private val titles: List<Title>, private val pics: List<Pair<
     }
 }
 
+/** शुरू/आख़िर में काले में फेड: पूरे फ्रेम जितना काला चित्र, जिसकी पारदर्शिता समय के साथ बदलती है */
+@androidx.annotation.OptIn(UnstableApi::class)
+class FadeOverlay(private val totalMs: Long, private val inMs: Long, private val outMs: Long) : BitmapOverlay() {
+    private var w = 1280
+    private var h = 720
+    private var bmp: Bitmap? = null
+
+    override fun configure(videoSize: Size) {
+        w = videoSize.width.coerceAtLeast(2)
+        h = videoSize.height.coerceAtLeast(2)
+        bmp = null
+    }
+
+    override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        var b = bmp
+        if (b == null) {
+            b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            b.eraseColor(0xFF000000.toInt())
+            bmp = b
+        }
+        return b!!
+    }
+
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+        val ms = presentationTimeUs / 1000
+        var a = 0f
+        if (inMs > 0 && ms < inMs) a = 1f - ms.toFloat() / inMs
+        if (outMs > 0 && ms > totalMs - outMs) a = maxOf(a, (ms - (totalMs - outMs)).toFloat() / outMs)
+        return OverlaySettings.Builder().setAlphaScale(a.coerceIn(0f, 1f)).build()
+    }
+}
+
 class Saved(
     val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>, val music: Uri?, val musicName: String,
     val vol: Float, val fmt: Int, val look: Int
@@ -419,6 +456,8 @@ fun Editor(speak: (String) -> Unit) {
     var dlg by remember { mutableStateOf<Title?>(null) }
     var dlgIdx by remember { mutableIntStateOf(-1) }
     var panel by remember { mutableStateOf("") }
+    var fadeInSel by remember { mutableIntStateOf(0) }
+    var fadeOutSel by remember { mutableIntStateOf(0) }
     var srcAspect by remember { mutableFloatStateOf(16f / 9f) }
     val previewBmps = remember { mutableStateMapOf<String, Bitmap>() }
     val scroll = rememberScrollState()
@@ -590,9 +629,10 @@ fun Editor(speak: (String) -> Unit) {
                     3 -> vfx.add(RgbAdjustment.Builder().setRedScale(1.12f).setBlueScale(0.9f).build())
                     4 -> vfx.add(RgbFilter.createGrayscaleFilter())
                 }
-                if (titles.isNotEmpty() || imgs.isNotEmpty()) {
-                    vfx.add(OverlayEffect(ImmutableList.of<TextureOverlay>(FrameOverlay(titles, imgs))))
-                }
+                val ovs = mutableListOf<TextureOverlay>()
+                if (titles.isNotEmpty() || imgs.isNotEmpty()) ovs.add(FrameOverlay(titles, imgs))
+                if (fadeInSel > 0 || fadeOutSel > 0) ovs.add(FadeOverlay(totalMs, fadeMs[fadeInSel], fadeMs[fadeOutSel]))
+                if (ovs.isNotEmpty()) vfx.add(OverlayEffect(ImmutableList.copyOf(ovs)))
                 val comp = Composition.Builder(seqs).setEffects(Effects(listOf<AudioProcessor>(), vfx)).build()
                 val out = File(ctx.cacheDir, "cutkaro_out.mp4").also { it.delete() }
                 val tr = Transformer.Builder(ctx).addListener(object : Transformer.Listener {
@@ -973,6 +1013,15 @@ fun Editor(speak: (String) -> Unit) {
                                 } else status = "पहले वीडियो जोड़ो"
                             }) { Text("⚡ Auto YouTube") }
                         }
+                        Spacer(Modifier.height(4.dp))
+                        Text("इमोजी / स्टिकर (टैप करो, पीली लाइन पर लग जाएगा)", fontSize = 12.sp)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            emojis.forEach { e ->
+                                OutlinedButton(onClick = {
+                                    titles = titles + Title(e, posMs, 3000, 6)
+                                }) { Text(e, fontSize = 20.sp) }
+                            }
+                        }
                         Text("टाइटल पीली लाइन की जगह पर जुड़ता है। Auto YouTube: शुरू में हेडलाइन, बीच में चैनल का नाम, आख़िर में सब्सक्राइब।", fontSize = 11.sp)
                         Spacer(Modifier.height(6.dp))
                         titles.forEachIndexed { i, t ->
@@ -1044,6 +1093,16 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         ChipRow(looks, lookSel) { lookSel = it }
                     }
+                    "fx" -> {
+                        Text("✨ फेड (काले में धीरे से आना-जाना)", style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(6.dp))
+                        Text("शुरू में फेड-इन", fontSize = 12.sp)
+                        ChipRow(fadeOpts, fadeInSel) { fadeInSel = it }
+                        Spacer(Modifier.height(6.dp))
+                        Text("आख़िर में फेड-आउट", fontSize = 12.sp)
+                        ChipRow(fadeOpts, fadeOutSel) { fadeOutSel = it }
+                        Text("फेड सिर्फ़ Export में लगेगा, preview में नहीं दिखेगा।", fontSize = 11.sp)
+                    }
                     "fmt" -> {
                         Text("📐 साइज़ / फ़ॉर्मेट", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
@@ -1084,7 +1143,7 @@ fun Editor(speak: (String) -> Unit) {
                     else -> {
                         Text("नीचे के बटन दबाओ — हर बटन अपना अलग विकल्प खोलेगा।", fontSize = 13.sp)
                         Spacer(Modifier.height(4.dp))
-                        Text("✚ जोड़ो: वीडियो, फोटो/लोगो, संगीत\n✂ कटाई: काटना, हटाना, आगे-पीछे\n🅣 टाइटल: लिखा हुआ, Auto YouTube\n🖼 फोटो: लोगो की जगह, साइज़, परत\n🎨 रंग • 📐 साइज़ (Shorts) • 🎵 संगीत\n⬇ Export: वीडियो तैयार करो", fontSize = 12.sp)
+                        Text("✚ जोड़ो: वीडियो, फोटो/लोगो, संगीत\n✂ कटाई: काटना, हटाना, आगे-पीछे\n🅣 टाइटल: लिखा हुआ, Auto YouTube\n🖼 फोटो: लोगो की जगह, साइज़, परत\n🎨 रंग • 📐 साइज़ (Shorts) • ✨ फेड • 🎵 संगीत\n⬇ Export: वीडियो तैयार करो", fontSize = 12.sp)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -1105,6 +1164,7 @@ fun Editor(speak: (String) -> Unit) {
             ToolBtn("🖼", "फोटो/लोगो", panel == "ovl") { tg("ovl") }
             ToolBtn("🎨", "रंग", panel == "look") { tg("look") }
             ToolBtn("📐", "साइज़", panel == "fmt") { tg("fmt") }
+            ToolBtn("✨", "फेड", panel == "fx") { tg("fx") }
             ToolBtn("🎵", "संगीत", panel == "audio") { tg("audio") }
             ToolBtn("⬇", "Export", panel == "exp") { tg("exp") }
         }
