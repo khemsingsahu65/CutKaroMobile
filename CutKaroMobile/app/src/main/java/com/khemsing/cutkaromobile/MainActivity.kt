@@ -338,7 +338,7 @@ class FadeOverlay(private val totalMs: Long, private val inMs: Long, private val
 
 /** माइक से आवाज़ रिकॉर्ड (PCM) और उसे WAV बनाना, शुरू में चुप्पी जोड़कर ताकि वो टाइमलाइन पर सही जगह बजे */
 class VoiceRec {
-    val sr = 44100
+    val sr = 16000
     @Volatile private var running = false
     private var th: Thread? = null
     private var rec: AudioRecord? = null
@@ -386,6 +386,191 @@ class VoiceRec {
             pcm.inputStream().use { it.copyTo(o) }
         }
     }
+}
+
+
+// ===================== ऑटो कैप्शन (Vosk, बिना इंटरनेट के पहचान) =====================
+data class W(val t: String, val s: Long, val e: Long)
+
+val voskNames = listOf("vosk-model-small-hi-0.22", "vosk-model-small-en-in-0.4")
+val voskLabels = listOf("हिंदी (42 MB)", "English India (36 MB)")
+
+fun voskDir(ctx: Context, name: String) = File(ctx.filesDir, "vosk/$name")
+fun voskReady(ctx: Context, name: String) = File(voskDir(ctx, name), ".done").exists()
+
+/** model डाउनलोड + unzip (सिर्फ़ पहली बार, इंटरनेट चाहिए) */
+fun downloadVosk(ctx: Context, name: String, onProg: (Int) -> Unit) {
+    val root = File(ctx.filesDir, "vosk").also { it.mkdirs() }
+    val zip = File(root, "$name.zip")
+    val url = java.net.URL("https://alphacephei.com/vosk/models/$name.zip")
+    val con = url.openConnection() as java.net.HttpURLConnection
+    con.connectTimeout = 20000
+    con.readTimeout = 30000
+    val total = con.contentLength.toLong()
+    con.inputStream.use { ins ->
+        FileOutputStream(zip).use { out ->
+            val buf = ByteArray(32768)
+            var got = 0L
+            while (true) {
+                val n = ins.read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
+                got += n
+                if (total > 0) onProg((got * 100 / total).toInt())
+            }
+        }
+    }
+    onProg(100)
+    java.util.zip.ZipInputStream(zip.inputStream()).use { zin ->
+        while (true) {
+            val e = zin.nextEntry ?: break
+            val f = File(root, e.name)
+            if (!f.canonicalPath.startsWith(root.canonicalPath)) continue
+            if (e.isDirectory) f.mkdirs()
+            else {
+                f.parentFile?.mkdirs()
+                FileOutputStream(f).use { zin.copyTo(it) }
+            }
+        }
+    }
+    zip.delete()
+    File(voskDir(ctx, name), ".done").writeText("ok")
+}
+
+fun collectWords(json: String, baseMs: Long, out: MutableList<W>) {
+    val o = JSONObject(json)
+    val arr = o.optJSONArray("result") ?: return
+    for (i in 0 until arr.length()) {
+        val w = arr.getJSONObject(i)
+        out.add(W(w.getString("word"), baseMs + (w.getDouble("start") * 1000).toLong(), baseMs + (w.getDouble("end") * 1000).toLong()))
+    }
+}
+
+/** अपनी रिकॉर्ड की हुई आवाज़ (16 kHz WAV) से शब्द + समय */
+fun transcribeWav(model: org.vosk.Model, wav: File): List<W> {
+    val out = mutableListOf<W>()
+    val rec = org.vosk.Recognizer(model, 16000f)
+    rec.setWords(true)
+    wav.inputStream().use { ins ->
+        ins.skip(44)
+        val buf = ByteArray(8000)
+        while (true) {
+            val n = ins.read(buf)
+            if (n <= 0) break
+            if (rec.acceptWaveForm(buf, n)) collectWords(rec.result, 0, out)
+        }
+    }
+    collectWords(rec.finalResult, 0, out)
+    rec.close()
+    return out
+}
+
+/** video clip की आवाज़ को decode करके शब्द + समय (समय clip के मूल video के हिसाब से, ms) */
+fun transcribeClip(ctx: Context, model: org.vosk.Model, c: Clip): List<W> {
+    val out = mutableListOf<W>()
+    val ex = android.media.MediaExtractor()
+    ex.setDataSource(ctx, c.uri, null)
+    var track = -1
+    for (i in 0 until ex.trackCount) {
+        val m = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME) ?: ""
+        if (m.startsWith("audio/")) { track = i; break }
+    }
+    if (track < 0) { ex.release(); return out }
+    ex.selectTrack(track)
+    val fmt = ex.getTrackFormat(track)
+    var rate = fmt.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+    var ch = fmt.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+    val codec = android.media.MediaCodec.createDecoderByType(fmt.getString(android.media.MediaFormat.KEY_MIME)!!)
+    codec.configure(fmt, null, null, 0)
+    codec.start()
+    ex.seekTo(c.startMs * 1000, android.media.MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+    val endUs = c.endMs * 1000
+    val rec = org.vosk.Recognizer(model, 16000f)
+    rec.setWords(true)
+    val info = android.media.MediaCodec.BufferInfo()
+    var inDone = false
+    var outDone = false
+    var originMs = -1L
+    var totalIn = 0L
+    var nextPos = 0.0
+    val pend = java.io.ByteArrayOutputStream()
+    fun flush(force: Boolean) {
+        if (pend.size() >= 8000 || (force && pend.size() > 0)) {
+            val b = pend.toByteArray()
+            pend.reset()
+            if (rec.acceptWaveForm(b, b.size)) collectWords(rec.result, originMs, out)
+        }
+    }
+    while (!outDone) {
+        if (!inDone) {
+            val ii = codec.dequeueInputBuffer(10000)
+            if (ii >= 0) {
+                val ib = codec.getInputBuffer(ii)!!
+                val n = ex.readSampleData(ib, 0)
+                val t = ex.sampleTime
+                if (n < 0 || t > endUs) {
+                    codec.queueInputBuffer(ii, 0, 0, 0, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    inDone = true
+                } else {
+                    codec.queueInputBuffer(ii, 0, n, t, 0)
+                    ex.advance()
+                }
+            }
+        }
+        val oi = codec.dequeueOutputBuffer(info, 10000)
+        if (oi >= 0) {
+            if (info.size > 0) {
+                if (originMs < 0) originMs = info.presentationTimeUs / 1000
+                val ob = codec.getOutputBuffer(oi)!!
+                ob.position(info.offset)
+                ob.limit(info.offset + info.size)
+                val sb = ob.order(java.nio.ByteOrder.nativeOrder()).asShortBuffer()
+                val frames = sb.remaining() / maxOf(ch, 1)
+                val step = rate / 16000.0
+                while (nextPos < totalIn + frames) {
+                    val fi = (nextPos - totalIn).toInt().coerceIn(0, frames - 1)
+                    var sum = 0
+                    for (k in 0 until ch) sum += sb.get(fi * ch + k).toInt()
+                    val v = (sum / maxOf(ch, 1)).toShort()
+                    pend.write(v.toInt() and 0xFF)
+                    pend.write((v.toInt() shr 8) and 0xFF)
+                    nextPos += step
+                }
+                totalIn += frames
+                flush(false)
+            }
+            codec.releaseOutputBuffer(oi, false)
+            if (info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outDone = true
+        } else if (oi == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+            val f = codec.outputFormat
+            rate = f.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+            ch = f.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+        }
+    }
+    flush(true)
+    collectWords(rec.finalResult, originMs, out)
+    rec.close()
+    codec.stop(); codec.release(); ex.release()
+    return out
+}
+
+/** शब्दों को कैप्शन के टुकड़ों में बाँटना. mode 0 = पूरी लाइन (रुकने पर), 1 = 4 शब्द, 2 = 2 शब्द */
+fun chunkWords(words: List<W>, mode: Int): List<W> {
+    val res = mutableListOf<W>()
+    if (words.isEmpty()) return res
+    val per = when (mode) { 1 -> 4; 2 -> 2; else -> 9 }
+    var cur = mutableListOf<W>()
+    fun emit() {
+        if (cur.isEmpty()) return
+        res.add(W(cur.joinToString(" ") { it.t }, cur.first().s, cur.last().e))
+        cur = mutableListOf()
+    }
+    for (w in words) {
+        if (cur.isNotEmpty() && (cur.size >= per || (mode == 0 && w.s - cur.last().e > 700))) emit()
+        cur.add(w)
+    }
+    emit()
+    return res
 }
 
 class Saved(
@@ -530,6 +715,17 @@ fun Editor(speak: (String) -> Unit) {
     var panel by remember { mutableStateOf("") }
     var subDlg by remember { mutableStateOf(false) }
     var autoDlg by remember { mutableStateOf(false) }
+    var capOn by remember { mutableStateOf(false) }
+    var autoModel by remember { mutableStateOf(0) }
+    var autoSrc by remember { mutableStateOf(0) }
+    var autoBusy by remember { mutableStateOf(false) }
+    var modelTick by remember { mutableStateOf(0) }
+    var capLive by remember { mutableStateOf("") }
+    var capChunk by remember { mutableStateOf(1) }
+    var capLang by remember { mutableStateOf(0) }
+    var capStyle by remember { mutableStateOf(0) }
+    var capBegin by remember { mutableStateOf(-1L) }
+    var capEnd by remember { mutableStateOf(-1L) }
     var autoName by remember { mutableStateOf("") }
     var autoChan by remember { mutableStateOf("") }
     var subText by remember { mutableStateOf("") }
@@ -725,6 +921,143 @@ fun Editor(speak: (String) -> Unit) {
             voice?.delete()
             voice = f; voiceStart = startAt; voiceDur = dur; voiceVer++
             status = "आवाज़ जुड़ गई ✓ (${dur / 1000} सेकंड)"
+        }
+    }
+    val recognizer = remember {
+        if (android.speech.SpeechRecognizer.isRecognitionAvailable(ctx)) android.speech.SpeechRecognizer.createSpeechRecognizer(ctx) else null
+    }
+    val capHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    val capLangCodes = listOf("hi-IN", "en-IN", "en-US")
+    fun capIntent(): android.content.Intent =
+        android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, capLangCodes[capLang])
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.packageName)
+    fun capListen() {
+        if (!capOn) return
+        try { recognizer?.cancel(); recognizer?.startListening(capIntent()) } catch (_: Exception) {}
+    }
+    fun capAdd(text: String, b0: Long, e0: Long) {
+        val words = text.trim().split(" ").filter { it.isNotEmpty() }
+        if (words.isEmpty()) return
+        val e = if (e0 > 0) e0 else posNow
+        val b = if (b0 >= 0) b0 else maxOf(0L, e - 2000)
+        val end = maxOf(e, b + 1200)
+        val per = when (capChunk) { 1 -> 4; 2 -> 2; else -> words.size }.coerceAtLeast(1)
+        val chunks = words.chunked(per).map { it.joinToString(" ") }
+        val each = maxOf((end - b) / chunks.size, 600L)
+        val add = chunks.mapIndexed { i, t -> Title(t, b + i * each, each, capStyle) }
+        titles = titles + add
+    }
+    DisposableEffect(recognizer) {
+        recognizer?.setRecognitionListener(object : android.speech.RecognitionListener {
+            override fun onReadyForSpeech(params: android.os.Bundle?) {}
+            override fun onBeginningOfSpeech() { capBegin = posNow; capEnd = -1L }
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { capEnd = posNow }
+            override fun onError(error: Int) {
+                if (capOn) capHandler.postDelayed({ capListen() }, 300)
+            }
+            override fun onResults(results: android.os.Bundle?) {
+                val t = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (t != null) capAdd(t, capBegin, capEnd)
+                capBegin = -1L; capEnd = -1L; capLive = ""
+                if (capOn) capHandler.postDelayed({ capListen() }, 150)
+            }
+            override fun onPartialResults(partialResults: android.os.Bundle?) {
+                capLive = partialResults?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+            }
+            override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+        })
+        onDispose { capOn = false; try { recognizer?.destroy() } catch (_: Exception) {} }
+    }
+    fun startCap() {
+        if (recognizer == null) { status = "इस फ़ोन में Google की speech service नहीं मिली"; return }
+        if (clips.isEmpty()) { status = "पहले वीडियो जोड़ो"; return }
+        if (recording) { status = "पहले आवाज़ की रिकॉर्डिंग रोको"; return }
+        capOn = true; capLive = ""; capBegin = -1L; capEnd = -1L
+        player.play()
+        capListen()
+        status = "🗣 सुन रहा हूँ… बोलो"
+    }
+    fun stopCap() {
+        capOn = false
+        try { recognizer?.stopListening(); recognizer?.cancel() } catch (_: Exception) {}
+        player.pause()
+        capLive = ""
+        status = "कैप्शन टाइमलाइन में जुड़ गए ✓"
+    }
+    val capPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) startCap() else status = "माइक की अनुमति दो, तभी कैप्शन बनेंगे"
+    }
+    fun downloadModelNow() {
+        if (autoBusy) return
+        autoBusy = true
+        val nm = voskNames[autoModel]
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { downloadVosk(ctx, nm) { pc -> status = "model डाउनलोड हो रहा है… $pc%" } }
+                status = "model तैयार ✓ (अब इंटरनेट के बिना भी चलेगा)"
+            } catch (e: Exception) {
+                status = "डाउनलोड नहीं हुआ (इंटरनेट देखो): ${e.message}"
+            }
+            modelTick++
+            autoBusy = false
+        }
+    }
+    fun autoCaptionNow() {
+        if (autoBusy) return
+        val nm = voskNames[autoModel]
+        if (!voskReady(ctx, nm)) { status = "पहले model डाउनलोड करो"; return }
+        if (clips.isEmpty()) { status = "पहले वीडियो जोड़ो"; return }
+        if (autoSrc == 0 && (voice == null || recording)) { status = "पहले 🎙 आवाज़ रिकॉर्ड करो"; return }
+        val clipsSnap = clips
+        val selSnap = sel
+        val voiceSnap = voice
+        val chunkMode = capChunk
+        val styleSnap = capStyle
+        autoBusy = true
+        status = "🤖 आवाज़ पहचान रही है… रुको (लंबे video में कुछ मिनट लग सकते हैं)"
+        scope.launch {
+            try {
+                val made = withContext(Dispatchers.Default) {
+                    val model = org.vosk.Model(voskDir(ctx, nm).absolutePath)
+                    val res = mutableListOf<W>()
+                    try {
+                        if (autoSrc == 0) {
+                            res.addAll(chunkWords(transcribeWav(model, voiceSnap!!), chunkMode))
+                        } else {
+                            val idxs = if (autoSrc == 1) listOf(selSnap).filter { it >= 0 } else clipsSnap.indices.toList()
+                            for (ci in idxs) {
+                                val c = clipsSnap[ci]
+                                val base = startIn(clipsSnap, ci)
+                                val words = transcribeClip(ctx, model, c)
+                                for (ch in chunkWords(words, chunkMode)) {
+                                    val gs = base + ((ch.s - c.startMs) / c.speed).toLong()
+                                    val ge = base + ((ch.e - c.startMs) / c.speed).toLong()
+                                    res.add(W(ch.t, maxOf(gs, 0L), maxOf(ge, 0L)))
+                                }
+                            }
+                        }
+                    } finally { model.close() }
+                    res
+                }
+                if (made.isEmpty()) status = "कोई आवाज़ पहचान में नहीं आई (आवाज़ साफ़ है? सही भाषा चुनी?)"
+                else {
+                    val add = made.mapIndexed { i, w ->
+                        val nextS = made.getOrNull(i + 1)?.s ?: Long.MAX_VALUE
+                        val end = minOf(maxOf(w.e, w.s + 700), nextS)
+                        Title(w.t, w.s, maxOf(end - w.s, 400L), styleSnap)
+                    }
+                    titles = titles + add
+                    status = "✅ ${add.size} कैप्शन बन गए। 🅣 टाइटल में देखो / सुधारो"
+                }
+            } catch (e: Throwable) {
+                status = "कैप्शन नहीं बन पाए: ${e.message}"
+            }
+            autoBusy = false
         }
     }
     val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -1380,6 +1713,52 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         ChipRow(looks, lookSel) { lookSel = it }
                     }
+                    "cap" -> {
+                        Text("🤖 Auto Caption (रिकॉर्डिंग / video से अपने आप)", style = MaterialTheme.typography.titleSmall)
+                        Text("आवाज़ रिकॉर्ड कर लो (🎵 संगीत → 🎙) या video में बोली हुई आवाज़ हो, फिर एक बटन से सारी बातें सही समय पर टाइटल बन जाती हैं। यह फ़ोन पर ही चलता है, model एक बार डाउनलोड होता है।", fontSize = 11.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Text("भाषा", fontSize = 12.sp)
+                        ChipRow(voskLabels, autoModel) { autoModel = it }
+                        val ready = voskReady(ctx, voskNames[autoModel]) && modelTick >= 0
+                        Spacer(Modifier.height(4.dp))
+                        if (!ready) {
+                            Button(onClick = { downloadModelNow() }, enabled = !autoBusy) { Text("⬇ model डाउनलोड करो (एक बार)") }
+                        } else {
+                            Text("✓ model तैयार है", fontSize = 12.sp)
+                            Spacer(Modifier.height(4.dp))
+                            Text("किससे कैप्शन बनाएँ", fontSize = 12.sp)
+                            ChipRow(listOf("🎙 मेरी आवाज़", "चुना हुआ clip", "सारा video"), autoSrc) { autoSrc = it }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text("कैसे दिखें", fontSize = 12.sp)
+                        ChipRow(listOf("पूरी लाइन", "4-4 शब्द", "2-2 शब्द (तेज़)"), capChunk) { capChunk = it }
+                        Spacer(Modifier.height(4.dp))
+                        Text("स्टाइल", fontSize = 12.sp)
+                        ChipRow(styles.map { it.name }, capStyle) { capStyle = it }
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Button(onClick = { autoCaptionNow() }, enabled = ready && !autoBusy) { Text(if (autoBusy) "⏳ चल रहा है…" else "✨ कैप्शन बनाओ") }
+                            OutlinedButton(onClick = { titles = emptyList() }) { Text("🗑 सारे टाइटल हटाओ", fontSize = 11.sp) }
+                        }
+                        Text("सही नतीजे के लिए आवाज़ साफ़ हो और पीछे तेज़ संगीत न हो। बाद में हर कैप्शन को टाइटल की सूची में टैप करके सुधार सकते हो।", fontSize = 11.sp)
+                        Spacer(Modifier.height(12.dp))
+                        Text("🗣 लाइव: बोलते-बोलते लिखो", style = MaterialTheme.typography.titleSmall)
+                        Text("बटन दबाते ही video चलेगा और जो भी बोला जाएगा (तुम्हारी आवाज़, या video की आवाज़ जो फ़ोन के speaker से आ रही हो) वह टाइटल बनकर सही समय पर टाइमलाइन में जुड़ता जाएगा।", fontSize = 11.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (!capOn) Button(onClick = {
+                                if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startCap()
+                                else capPerm.launch(Manifest.permission.RECORD_AUDIO)
+                            }) { Text("🎤 बोलना शुरू") }
+                            else Button(onClick = { stopCap() }) { Text("⏹ रोको") }
+                        }
+                        if (capOn) Text("सुन रहा हूँ: $capLive", fontSize = 13.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Text("भाषा", fontSize = 12.sp)
+                        ChipRow(listOf("हिंदी", "English (India)", "English (US)"), capLang) { capLang = it }
+                        Spacer(Modifier.height(4.dp))
+                        Text("ज़रूरी: इंटरनेट चालू हो। शांत जगह में और फ़ोन का मुँह-माइक के पास रखकर बोलो। Earphone में video की आवाज़ से कैप्शन नहीं बनेंगे। बाद में हर कैप्शन को टाइटल की सूची में टैप करके सुधार सकते हो।", fontSize = 11.sp)
+                    }
                     "clipfx" -> {
                         val c = clips.getOrNull(sel)
                         Text("🎚 क्लिप: आवाज़, ज़ूम, घुमाना", style = MaterialTheme.typography.titleSmall)
@@ -1517,6 +1896,7 @@ fun Editor(speak: (String) -> Unit) {
             ToolBtn("🖼", "फोटो/लोगो", panel == "ovl") { tg("ovl") }
             ToolBtn("🎨", "रंग", panel == "look") { tg("look") }
             ToolBtn("📐", "साइज़", panel == "fmt") { tg("fmt") }
+            ToolBtn("🗣", "कैप्शन", panel == "cap") { tg("cap") }
             ToolBtn("⏩", "स्पीड", panel == "spd") { tg("spd") }
             ToolBtn("🎚", "आवाज़/ज़ूम", panel == "clipfx") { tg("clipfx") }
             ToolBtn("✨", "फेड", panel == "fx") { tg("fx") }
