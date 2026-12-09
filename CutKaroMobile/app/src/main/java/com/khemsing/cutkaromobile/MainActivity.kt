@@ -573,6 +573,55 @@ fun chunkWords(words: List<W>, mode: Int): List<W> {
     return res
 }
 
+
+fun srtTime(ms: Long): String {
+    val t = maxOf(ms, 0L)
+    return String.format("%02d:%02d:%02d,%03d", t / 3600000, (t / 60000) % 60, (t / 1000) % 60, t % 1000)
+}
+
+fun buildSrt(list: List<Title>): String {
+    val sb = StringBuilder()
+    list.sortedBy { it.startMs }.forEachIndexed { i, t ->
+        sb.append(i + 1).append("\n")
+        sb.append(srtTime(t.startMs)).append(" --> ").append(srtTime(t.startMs + t.durMs)).append("\n")
+        sb.append(t.text).append("\n\n")
+    }
+    return sb.toString()
+}
+
+fun saveSrt(ctx: Context, text: String): Boolean = try {
+    val name = "CutKaro_" + System.currentTimeMillis() + ".srt"
+    if (Build.VERSION.SDK_INT >= 29) {
+        val v = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/x-subrip")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/CutKaro")
+        }
+        val u = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
+        ctx.contentResolver.openOutputStream(u)!!.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        true
+    } else false
+} catch (e: Exception) { false }
+
+fun saveFrameJpg(ctx: Context, bmp: Bitmap): Boolean = try {
+    val name = "CutKaro_thumb_" + System.currentTimeMillis() + ".jpg"
+    if (Build.VERSION.SDK_INT >= 29) {
+        val v = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/CutKaro")
+        }
+        val u = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)!!
+        ctx.contentResolver.openOutputStream(u)!!.use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        true
+    } else {
+        val d = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "CutKaro")
+        d.mkdirs()
+        FileOutputStream(File(d, name)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        true
+    }
+} catch (e: Exception) { false }
+
 class Saved(
     val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>, val music: Uri?, val musicName: String,
     val vol: Float, val fmt: Int, val look: Int
@@ -1861,6 +1910,45 @@ fun Editor(speak: (String) -> Unit) {
                             }) { Text(if (c.mute) "🔊 चुने clip की आवाज़ चालू करो" else "🔇 चुने clip की आवाज़ बंद करो") }
                         }
                     }
+                    "lst" -> {
+                        Text("📋 सारे टाइटल / कैप्शन की सूची (${titles.size})", style = MaterialTheme.typography.titleSmall)
+                        Text("यहीं लिखे हुए शब्द सीधे सुधारो। ▶ दबाओ तो पीली लाइन उस कैप्शन पर पहुँच जाएगी।", fontSize = 11.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = {
+                                titles = titles.map { it.copy(startMs = maxOf(it.startMs - 500, 0L)) }
+                            }) { Text("◀ सब 0.5 सेकंड पहले", fontSize = 11.sp) }
+                            OutlinedButton(onClick = {
+                                titles = titles.map { it.copy(startMs = it.startMs + 500) }
+                            }) { Text("सब 0.5 सेकंड बाद ▶", fontSize = 11.sp) }
+                            OutlinedButton(onClick = { titles = titles.sortedBy { it.startMs } }) { Text("↕ समय से लगाओ", fontSize = 11.sp) }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text("सबका स्टाइल एक साथ बदलो", fontSize = 12.sp)
+                        ChipRow(styles.map { it.name }, -1) { si -> titles = titles.map { it.copy(style = si) } }
+                        Spacer(Modifier.height(4.dp))
+                        OutlinedButton(onClick = {
+                            if (titles.isEmpty()) status = "कोई टाइटल नहीं है"
+                            else status = if (saveSrt(ctx, buildSrt(titles))) "SRT फ़ाइल Download/CutKaro में सेव है (YouTube पर subtitle की तरह डाल सकते हो)"
+                            else "SRT सेव नहीं हो पाई (Android 10 या नया चाहिए)"
+                        }) { Text("⬇ SRT फ़ाइल बनाओ (YouTube subtitle)", fontSize = 12.sp) }
+                        Spacer(Modifier.height(8.dp))
+                        titles.withIndex().sortedBy { it.value.startMs }.forEach { iv ->
+                            val ti = iv.index
+                            val tt = iv.value
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(fmt(tt.startMs), fontSize = 10.sp, modifier = Modifier.width(34.dp))
+                                OutlinedTextField(
+                                    value = tt.text,
+                                    onValueChange = { v -> titles = titles.toMutableList().also { it[ti] = tt.copy(text = v) } },
+                                    modifier = Modifier.weight(1f),
+                                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp)
+                                )
+                                TextButton(onClick = { gotoMs(tt.startMs + 1) }) { Text("▶") }
+                                TextButton(onClick = { titles = titles.toMutableList().also { it.removeAt(ti) } }) { Text("✕") }
+                            }
+                        }
+                    }
                     "exp" -> {
                         Text("⬇ Export", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
@@ -1869,6 +1957,27 @@ fun Editor(speak: (String) -> Unit) {
                         }
                         if (exporting) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
                         Text("बनने के बाद video Movies/CutKaro में मिलेगा और आवाज़ आएगी।", fontSize = 11.sp)
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = {
+                            val c = clips.getOrNull(sel)
+                            if (c == null) status = "पहले कोई clip चुनो"
+                            else {
+                                val srcUs = (c.startMs + ((posMs - startIn(clips, sel)) * c.speed).toLong()) * 1000
+                                scope.launch {
+                                    val ok = withContext(Dispatchers.IO) {
+                                        try {
+                                            val mr = MediaMetadataRetriever()
+                                            mr.setDataSource(ctx, c.uri)
+                                            val bm = mr.getFrameAtTime(srcUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                                            mr.release()
+                                            bm != null && saveFrameJpg(ctx, bm)
+                                        } catch (e: Exception) { false }
+                                    }
+                                    status = if (ok) "🖼 Thumbnail Pictures/CutKaro में सेव हो गया" else "Thumbnail नहीं बन पाया"
+                                }
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("🖼 पीली लाइन वाले frame से Thumbnail बनाओ") }
+                        Text("YouTube के thumbnail के लिए: सबसे अच्छा frame पर पीली लाइन रखकर दबाओ।", fontSize = 11.sp)
                         Text("साइज़: ${formats[fmtSel]} • रंग: ${looks[lookSel]} • टाइटल: ${titles.size} • फोटो: ${pics.size}" +
                             (if (music != null) " • संगीत ✓" else ""), fontSize = 11.sp)
                     }
@@ -1897,6 +2006,7 @@ fun Editor(speak: (String) -> Unit) {
             ToolBtn("🎨", "रंग", panel == "look") { tg("look") }
             ToolBtn("📐", "साइज़", panel == "fmt") { tg("fmt") }
             ToolBtn("🗣", "कैप्शन", panel == "cap") { tg("cap") }
+            ToolBtn("📋", "सूची", panel == "lst") { tg("lst") }
             ToolBtn("⏩", "स्पीड", panel == "spd") { tg("spd") }
             ToolBtn("🎚", "आवाज़/ज़ूम", panel == "clipfx") { tg("clipfx") }
             ToolBtn("✨", "फेड", panel == "fx") { tg("fx") }
