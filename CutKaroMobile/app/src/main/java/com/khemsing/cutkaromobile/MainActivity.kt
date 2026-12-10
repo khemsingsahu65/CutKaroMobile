@@ -32,6 +32,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
@@ -62,6 +63,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
@@ -143,6 +145,8 @@ val styles = listOf(
     TStyle("इमोजी बड़ा", 0xFFFFFFFF.toInt(), 0x00000000, 220, false, 3)
 )
 val emojis = listOf("👍", "🔔", "❤️", "🔥", "🙏", "🕉️", "😍", "⭐", "🎉", "🚩")
+val voicePitchLabels = listOf("भारी आवाज़", "सामान्य", "पतली आवाज़", "चिपमंक")
+val voicePitchValues = listOf(0.8f, 1f, 1.25f, 1.5f)
 val fadeOpts = listOf("बंद", "0.5 सेकंड", "1 सेकंड", "2 सेकंड")
 val fadeMs = listOf(0L, 500L, 1000L, 2000L)
 val looks = listOf("सामान्य", "चमकीला", "कॉन्ट्रास्ट", "गर्म रंग", "ब्लैक-व्हाइट")
@@ -622,6 +626,111 @@ fun saveFrameJpg(ctx: Context, bmp: Bitmap): Boolean = try {
     }
 } catch (e: Exception) { false }
 
+
+/** आवाज़ वाले हिस्से ढूँढो: clip के मूल समय (ms) में (शुरू, अंत) की सूची. चुप्पी minSilMs से लंबी हो तो काट दी जाती है */
+fun speechRanges(ctx: Context, c: Clip, minSilMs: Long): List<Pair<Long, Long>> {
+    val ex = android.media.MediaExtractor()
+    ex.setDataSource(ctx, c.uri, null)
+    var track = -1
+    for (i in 0 until ex.trackCount) {
+        val m = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME) ?: ""
+        if (m.startsWith("audio/")) { track = i; break }
+    }
+    if (track < 0) { ex.release(); return emptyList() }
+    ex.selectTrack(track)
+    val fmt = ex.getTrackFormat(track)
+    var rate = fmt.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+    var ch = fmt.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+    val codec = android.media.MediaCodec.createDecoderByType(fmt.getString(android.media.MediaFormat.KEY_MIME)!!)
+    codec.configure(fmt, null, null, 0)
+    codec.start()
+    ex.seekTo(c.startMs * 1000, android.media.MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+    val endUs = c.endMs * 1000
+    val info = android.media.MediaCodec.BufferInfo()
+    var inDone = false
+    var outDone = false
+    var originMs = -1L
+    var totalIn = 0L
+    var nextPos = 0.0
+    val rms = ArrayList<Double>()
+    var sumSq = 0.0
+    var cnt = 0
+    while (!outDone) {
+        if (!inDone) {
+            val ii = codec.dequeueInputBuffer(10000)
+            if (ii >= 0) {
+                val ib = codec.getInputBuffer(ii)!!
+                val n = ex.readSampleData(ib, 0)
+                val t = ex.sampleTime
+                if (n < 0 || t > endUs) {
+                    codec.queueInputBuffer(ii, 0, 0, 0, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    inDone = true
+                } else {
+                    codec.queueInputBuffer(ii, 0, n, t, 0)
+                    ex.advance()
+                }
+            }
+        }
+        val oi = codec.dequeueOutputBuffer(info, 10000)
+        if (oi >= 0) {
+            if (info.size > 0) {
+                if (originMs < 0) originMs = info.presentationTimeUs / 1000
+                val ob = codec.getOutputBuffer(oi)!!
+                ob.position(info.offset)
+                ob.limit(info.offset + info.size)
+                val sb = ob.order(java.nio.ByteOrder.nativeOrder()).asShortBuffer()
+                val frames = sb.remaining() / maxOf(ch, 1)
+                val step = rate / 16000.0
+                while (nextPos < totalIn + frames) {
+                    val fi = (nextPos - totalIn).toInt().coerceIn(0, frames - 1)
+                    var sum = 0
+                    for (k in 0 until ch) sum += sb.get(fi * ch + k).toInt()
+                    val v = (sum / maxOf(ch, 1)).toDouble()
+                    sumSq += v * v
+                    cnt++
+                    if (cnt >= 320) { rms.add(Math.sqrt(sumSq / cnt)); sumSq = 0.0; cnt = 0 }
+                    nextPos += step
+                }
+                totalIn += frames
+            }
+            codec.releaseOutputBuffer(oi, false)
+            if (info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outDone = true
+        } else if (oi == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+            val f = codec.outputFormat
+            rate = f.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+            ch = f.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+        }
+    }
+    codec.stop(); codec.release(); ex.release()
+    if (rms.isEmpty()) return emptyList()
+    val sorted = rms.sorted()
+    val floor = sorted[(sorted.size * 0.2).toInt().coerceIn(0, sorted.size - 1)]
+    val loud = sorted[(sorted.size * 0.9).toInt().coerceIn(0, sorted.size - 1)]
+    val thr = minOf(maxOf(floor * 2.5, 250.0), maxOf(loud * 0.5, 250.0))
+    val base = if (originMs >= 0) originMs else c.startMs
+    val winMs = 20L
+    val minGap = (minSilMs / winMs).toInt().coerceAtLeast(1)
+    val pad = 120L
+    val out = mutableListOf<Pair<Long, Long>>()
+    var i = 0
+    var segStart = -1
+    var lastVoiced = -1
+    while (i < rms.size) {
+        if (rms[i] > thr) {
+            if (segStart < 0) segStart = i
+            lastVoiced = i
+        } else if (segStart >= 0 && i - lastVoiced >= minGap) {
+            out.add(Pair(base + segStart * winMs, base + (lastVoiced + 1) * winMs))
+            segStart = -1
+        }
+        i++
+    }
+    if (segStart >= 0) out.add(Pair(base + segStart * winMs, base + (lastVoiced + 1) * winMs))
+    return out
+        .map { Pair(maxOf(it.first - pad, c.startMs), minOf(it.second + pad, c.endMs)) }
+        .filter { it.second - it.first >= 400 }
+}
+
 class Saved(
     val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>, val music: Uri?, val musicName: String,
     val vol: Float, val fmt: Int, val look: Int
@@ -761,6 +870,9 @@ fun Editor(speak: (String) -> Unit) {
     var hist by remember { mutableStateOf(listOf(Snap(clips, titles, pics))) }
     var redoStack by remember { mutableStateOf(listOf<Snap>()) }
     var cat by remember { mutableStateOf("") }
+    var silSel by remember { mutableStateOf(1) }
+    var silBusy by remember { mutableStateOf(false) }
+    var voicePitchSel by remember { mutableStateOf(1) }
     var thumbText by remember { mutableStateOf("") }
     var thumbColor by remember { mutableStateOf(0) }
     var thumbPos by remember { mutableStateOf(0) }
@@ -854,6 +966,13 @@ fun Editor(speak: (String) -> Unit) {
             panel = "ovl"
         }
     }
+    val wmPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) {
+            keepAccess(ctx, u)
+            pics = pics + Pic(u, nameOf(ctx, u), 0L, maxOf(totalMs, 1000L), 0.82f, -0.82f, 0.14f)
+            picSel = pics.size - 1
+        }
+    }
     val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) { keepAccess(ctx, u); music = u; musicName = nameOf(ctx, u) }
     }
@@ -877,6 +996,12 @@ fun Editor(speak: (String) -> Unit) {
     LaunchedEffect(clips.firstOrNull()?.uri) {
         val u = clips.firstOrNull()?.uri
         if (u != null) srcAspect = withContext(Dispatchers.Default) { aspectOf(ctx, u) }
+    }
+    LaunchedEffect(status) {
+        if (status.isNotEmpty()) { delay(5000); status = "" }
+    }
+    LaunchedEffect(voicePitchSel) {
+        voicePlayer.playbackParameters = PlaybackParameters(1f, voicePitchValues[voicePitchSel])
     }
     LaunchedEffect(pics) {
         for (p in pics) {
@@ -1175,8 +1300,16 @@ fun Editor(speak: (String) -> Unit) {
                     val vp2 = ChannelMixingAudioProcessor()
                     vp2.putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(voiceVol))
                     vp2.putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2).scaleBy(voiceVol))
+                    val vps = mutableListOf<AudioProcessor>()
+                    if (voicePitchValues[voicePitchSel] != 1f) {
+                        val sp = SonicAudioProcessor()
+                        sp.setSpeed(1f)
+                        sp.setPitch(voicePitchValues[voicePitchSel])
+                        vps.add(sp)
+                    }
+                    vps.add(vp2)
                     val vi = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(vf)))
-                        .setEffects(Effects(listOf<AudioProcessor>(vp2), listOf<Effect>())).build()
+                        .setEffects(Effects(vps, listOf<Effect>())).build()
                     seqs.add(EditedMediaItemSequence.Builder().addItem(vi).build())
                 }
                 val vfx = mutableListOf<Effect>()
@@ -1311,9 +1444,11 @@ fun Editor(speak: (String) -> Unit) {
                     )
                     Text("कितनी देर दिखे: ${dl.durMs / 1000} सेकंड")
                     Slider(
-                        value = dl.durMs.toFloat(), valueRange = 1000f..15000f,
+                        value = dl.durMs.toFloat().coerceAtMost(maxOf(totalMs, 2000L).toFloat()),
+                        valueRange = 1000f..maxOf(totalMs, 2000L).toFloat(),
                         onValueChange = { dlg = dl.copy(durMs = it.toLong()) }
                     )
+                    OutlinedButton(onClick = { dlg = dl.copy(durMs = maxOf(totalMs - dl.startMs, 1000L)) }) { Text("⇥ वीडियो के अंत तक") }
                 }
             },
             confirmButton = {
@@ -1372,7 +1507,7 @@ fun Editor(speak: (String) -> Unit) {
         Spacer(Modifier.height(4.dp))
 
         val ar = when (fmtSel) { 1 -> 16f / 9f; 2 -> 9f / 16f; 3 -> 1f; else -> srcAspect }
-        Box(Modifier.fillMaxWidth().height(180.dp).background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(if (panel.isEmpty()) 250.dp else 180.dp).background(Color.Black), contentAlignment = Alignment.Center) {
             BoxWithConstraints(Modifier.fillMaxHeight().aspectRatio(ar).clip(RoundedCornerShape(2.dp))) {
                 val bw = maxWidth
                 val bh = maxHeight
@@ -1508,6 +1643,21 @@ fun Editor(speak: (String) -> Unit) {
                             ) {
                                 Text("🖼 ${p.name}", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                     fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
+                                Box(
+                                    Modifier.align(Alignment.CenterEnd).width(18.dp).fillMaxHeight()
+                                        .background(Color(0x88FFFFFF))
+                                        .pointerInput(i) {
+                                            detectHorizontalDragGestures { ch, d ->
+                                                ch.consume()
+                                                val cur = pics.getOrNull(i) ?: return@detectHorizontalDragGestures
+                                                val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
+                                                pics = pics.toMutableList().also {
+                                                    it[i] = cur.copy(durMs = (cur.durMs + dMs).coerceIn(500L, maxOf(totalMs - cur.startMs, 500L)))
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) { Text("⋮", fontSize = 12.sp, color = Color.Black) }
                             }
                         }
                     }
@@ -1566,6 +1716,21 @@ fun Editor(speak: (String) -> Unit) {
                             ) {
                                 Text("T ${t.text}", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                     fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
+                                Box(
+                                    Modifier.align(Alignment.CenterEnd).width(18.dp).fillMaxHeight()
+                                        .background(Color(0x88FFFFFF))
+                                        .pointerInput(i) {
+                                            detectHorizontalDragGestures { ch, d ->
+                                                ch.consume()
+                                                val cur = titles.getOrNull(i) ?: return@detectHorizontalDragGestures
+                                                val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
+                                                titles = titles.toMutableList().also {
+                                                    it[i] = cur.copy(durMs = (cur.durMs + dMs).coerceIn(500L, maxOf(totalMs - cur.startMs, 500L)))
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) { Text("⋮", fontSize = 12.sp, color = Color.Black) }
                             }
                         }
                     }
@@ -1600,7 +1765,6 @@ fun Editor(speak: (String) -> Unit) {
             }
             Box(Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color(0xFFFFEB3B)))
         }
-        Text("ऊपर: नारंगी = फोटो/लोगो • बीच: वीडियो • नीचे: बैंगनी = टाइटल, हरा = संगीत", fontSize = 10.sp)
 
         // ======== बीच का हिस्सा: चुने हुए बटन का पैनल (यही स्क्रॉल होता है) ========
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -1745,7 +1909,11 @@ fun Editor(speak: (String) -> Unit) {
                     "ovl" -> {
                         Text("🖼 फोटो / लोगो (वीडियो के ऊपर)", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(4.dp))
-                        Button(onClick = { picPicker.launch(arrayOf("image/*")) }) { Text("✚ फोटो / लोगो जोड़ो") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { picPicker.launch(arrayOf("image/*")) }) { Text("✚ फोटो / लोगो") }
+                            OutlinedButton(onClick = { wmPicker.launch(arrayOf("image/*")) }) { Text("🏷 वॉटरमार्क", fontSize = 12.sp) }
+                        }
+                        Text("🏷 वॉटरमार्क = आपका लोगो पूरे video पर नीचे-दाएँ कोने में छोटा लग जाता है।", fontSize = 11.sp)
                         val p = pics.getOrNull(picSel)
                         if (p == null) Text("कोई फोटो चुनी नहीं है। ऊपर timeline में नारंगी पट्टी पर टैप करो, या नई फोटो जोड़ो।", fontSize = 12.sp)
                         else {
@@ -1777,9 +1945,15 @@ fun Editor(speak: (String) -> Unit) {
                             OutlinedButton(onClick = { upd(p.copy(startMs = posMs)) }) { Text("पीली लाइन से शुरू करो", fontSize = 12.sp) }
                             Text("कितनी देर दिखे: ${p.durMs / 1000} सेकंड", fontSize = 12.sp)
                             Slider(
-                                value = p.durMs.toFloat(), valueRange = 1000f..30000f,
+                                value = p.durMs.toFloat().coerceAtMost(maxOf(totalMs, 2000L).toFloat()),
+                                valueRange = 1000f..maxOf(totalMs, 2000L).toFloat(),
                                 onValueChange = { upd(p.copy(durMs = it.toLong())) }
                             )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { upd(p.copy(durMs = maxOf(totalMs - p.startMs, 1000L))) }) { Text("⇥ वीडियो के अंत तक", fontSize = 12.sp) }
+                                OutlinedButton(onClick = { upd(p.copy(startMs = 0L, durMs = maxOf(totalMs, 1000L))) }) { Text("↔ पूरे video पर", fontSize = 12.sp) }
+                            }
+                            Text("timeline में नारंगी पट्टी के दाएँ किनारे की ⋮ पट्टी को उँगली से खींचकर भी लंबा-छोटा कर सकते हो।", fontSize = 11.sp)
                             Text("परत (कौन ऊपर रहे)", fontSize = 12.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = {
@@ -1940,6 +2114,9 @@ fun Editor(speak: (String) -> Unit) {
                             if (voice != null && !recording) OutlinedButton(onClick = { voice?.delete(); voice = null; voiceVer++ }) { Text("✕ आवाज़ हटाओ") }
                         }
                         if (voice != null) {
+                            Text("आवाज़ बदलो (Voice changer)", fontSize = 12.sp)
+                            ChipRow(voicePitchLabels, voicePitchSel) { voicePitchSel = it }
+                            Spacer(Modifier.height(4.dp))
                             Text("आवाज़ की तेज़ी: ${(voiceVol * 100).toInt()}%", fontSize = 12.sp)
                             Slider(value = voiceVol, onValueChange = { voiceVol = it }, valueRange = 0f..2f)
                             Text("नई रिकॉर्डिंग पुरानी आवाज़ की जगह ले लेगी। नीला पट्टा timeline में दिखेगा।", fontSize = 11.sp)
@@ -2090,6 +2267,72 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         Text("इसके बाद 🤖 AI → Auto कैप्शन से कैप्शन बनाओ और ⬇ Export दबाओ।", fontSize = 11.sp)
                     }
+                    "sil" -> {
+                        Text("🔇 चुप्पी हटाओ (Auto Jump-cut)", style = MaterialTheme.typography.titleSmall)
+                        Text("video में जहाँ कोई बोल नहीं रहा, वह चुप्पी अपने आप कट जाती है और बोलने वाले टुकड़े बचते हैं। लंबे video और कहानी के लिए बहुत काम का है।", fontSize = 11.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Text("कितनी लंबी चुप्पी कटे", fontSize = 12.sp)
+                        ChipRow(listOf("0.4 सेकंड से ज़्यादा", "0.7 सेकंड से ज़्यादा", "1 सेकंड से ज़्यादा"), silSel) { silSel = it }
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(enabled = !silBusy && sel >= 0, onClick = {
+                                val minMs = longArrayOf(400, 700, 1000)[silSel]
+                                val snap = clips
+                                val idxs = listOf(sel)
+                                silBusy = true
+                                status = "🔇 सुन रहा हूँ… रुको"
+                                scope.launch {
+                                    try {
+                                        val res = withContext(Dispatchers.Default) {
+                                            idxs.associateWith { speechRanges(ctx, snap[it], minMs) }
+                                        }
+                                        var cur = clips
+                                        var made = 0
+                                        for (ci in idxs.sortedDescending()) {
+                                            val rg = res[ci] ?: emptyList()
+                                            if (rg.isEmpty()) continue
+                                            val c0 = cur[ci]
+                                            val pieces = rg.map { c0.copy(startMs = it.first, endMs = it.second) }
+                                            cur = cur.toMutableList().also { l -> l.removeAt(ci); l.addAll(ci, pieces) }
+                                            made += pieces.size
+                                        }
+                                        if (made == 0) status = "कोई चुप्पी नहीं मिली, या आवाज़ ही नहीं मिली"
+                                        else { clips = cur; status = "✅ $made टुकड़े बचे, चुप्पी कट गई" }
+                                    } catch (e: Throwable) { status = "नहीं हो पाया: ${e.message}" }
+                                    silBusy = false
+                                }
+                            }) { Text(if (silBusy) "⏳ चल रहा है…" else "✂ चुनी clip से") }
+                            Button(enabled = !silBusy && clips.isNotEmpty(), onClick = {
+                                val minMs = longArrayOf(400, 700, 1000)[silSel]
+                                val snap = clips
+                                val idxs = snap.indices.toList()
+                                silBusy = true
+                                status = "🔇 सुन रहा हूँ… रुको (लंबे video में कुछ मिनट लग सकते हैं)"
+                                scope.launch {
+                                    try {
+                                        val res = withContext(Dispatchers.Default) {
+                                            idxs.associateWith { speechRanges(ctx, snap[it], minMs) }
+                                        }
+                                        var cur = clips
+                                        var made = 0
+                                        for (ci in idxs.sortedDescending()) {
+                                            val rg = res[ci] ?: emptyList()
+                                            if (rg.isEmpty()) continue
+                                            val c0 = cur[ci]
+                                            val pieces = rg.map { c0.copy(startMs = it.first, endMs = it.second) }
+                                            cur = cur.toMutableList().also { l -> l.removeAt(ci); l.addAll(ci, pieces) }
+                                            made += pieces.size
+                                        }
+                                        if (made == 0) status = "कोई चुप्पी नहीं मिली, या आवाज़ ही नहीं मिली"
+                                        else { clips = cur; status = "✅ $made टुकड़े बचे, चुप्पी कट गई" }
+                                    } catch (e: Throwable) { status = "नहीं हो पाया: ${e.message}" }
+                                    silBusy = false
+                                }
+                            }) { Text("✂ सारे clips से") }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text("गलत लगे तो ऊपर ↶ दबाकर वापस ला सकते हो। टाइटल और फोटो का समय वही रहता है, इसलिए यह काम सबसे पहले करो और टाइटल/कैप्शन बाद में लगाओ।", fontSize = 11.sp)
+                    }
                     "exp" -> {
                         Text("⬇ Export", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
@@ -2101,11 +2344,7 @@ fun Editor(speak: (String) -> Unit) {
                         Text("साइज़: ${formats[fmtSel]} • रंग: ${looks[lookSel]} • टाइटल: ${titles.size} • फोटो: ${pics.size}" +
                             (if (music != null) " • संगीत ✓" else ""), fontSize = 11.sp)
                     }
-                    else -> {
-                        Text("नीचे के वर्ग (एडिट, ओवरले, टेक्स्ट, ऑडियो, AI, इफ़ेक्ट) दबाओ, फिर उनके औज़ार चुनो। ऊपर दाईं तरफ़ नीला Export बटन है।", fontSize = 13.sp)
-                        Spacer(Modifier.height(4.dp))
-                        Text("✚ जोड़ो: वीडियो, फोटो/लोगो, संगीत\n✂ कटाई: काटना, हटाना, आगे-पीछे\n🅣 टाइटल: लिखा हुआ, Auto YouTube\n🖼 फोटो: लोगो की जगह, साइज़, परत\n🎨 रंग • 📐 साइज़ (Shorts) • ✨ फेड • 🎵 संगीत\n⬇ Export: वीडियो तैयार करो", fontSize = 12.sp)
-                    }
+                    else -> {}
                 }
                 Spacer(Modifier.height(12.dp))
             }
@@ -2125,6 +2364,7 @@ fun Editor(speak: (String) -> Unit) {
                         ToolBtn("✂", "कटाई", panel == "cut") { pn("cut") }
                         ToolBtn("⏩", "स्पीड", panel == "spd") { pn("spd") }
                         ToolBtn("🎚", "आवाज़/ज़ूम", panel == "clipfx") { pn("clipfx") }
+                        ToolBtn("🔇", "चुप्पी हटाओ", panel == "sil") { pn("sil") }
                         ToolBtn("🎬", "वीडियो जोड़ो", panel == "add") { pn("add") }
                     }
                     "ovl" -> {
