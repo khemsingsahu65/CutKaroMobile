@@ -1077,6 +1077,36 @@ fun addEcho(src: File, dst: File, kind: Int) {
     writeWav(dst, out, p.rate, p.ch)
 }
 
+/** TTS की बनाई WAV को सुरक्षित तरीके से पढ़ो (header की लंबाई अलग हो सकती है) */
+fun readWavAny(f: File): Pcm? {
+    val all = f.readBytes()
+    if (all.size < 44) return null
+    val bb = java.nio.ByteBuffer.wrap(all).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    var pos = 12
+    var ch = 1
+    var rate = 22050
+    var bits = 16
+    while (pos + 8 <= all.size) {
+        val id = String(all, pos, 4)
+        var sz = bb.getInt(pos + 4)
+        if (id == "fmt ") {
+            ch = bb.getShort(pos + 10).toInt()
+            rate = bb.getInt(pos + 12)
+            bits = bb.getShort(pos + 22).toInt()
+        } else if (id == "data") {
+            if (sz <= 0 || pos + 8 + sz > all.size) sz = all.size - pos - 8
+            if (bits != 16) return null
+            val n = sz / 2
+            val sh = ShortArray(n)
+            bb.position(pos + 8)
+            bb.asShortBuffer().get(sh)
+            return Pcm(sh, rate, maxOf(ch, 1))
+        }
+        pos += 8 + sz + (sz and 1)
+    }
+    return null
+}
+
 class Saved(
     val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>, val music: Uri?, val musicName: String,
     val vol: Float, val fmt: Int, val look: Int
@@ -1263,6 +1293,12 @@ fun Editor(speak: (String) -> Unit) {
     var sfxVer by remember { mutableStateOf(0) }
     var sfxSel by remember { mutableIntStateOf(0) }
     var musicPk by remember { mutableStateOf<FloatArray?>(null) }
+    var ttsText by remember { mutableStateOf("") }
+    var ttsLang by remember { mutableIntStateOf(0) }
+    var ttsSpeed by remember { mutableIntStateOf(1) }
+    var ttsAddTitle by remember { mutableStateOf(true) }
+    var ttsOk by remember { mutableStateOf(false) }
+    val tts = remember { android.speech.tts.TextToSpeech(ctx) { st -> ttsOk = (st == android.speech.tts.TextToSpeech.SUCCESS) } }
     var voiceBackup by remember { mutableStateOf<File?>(null) }
     var voicePk by remember { mutableStateOf<FloatArray?>(null) }
     var recStartMs by remember { mutableStateOf(0L) }
@@ -1282,7 +1318,7 @@ fun Editor(speak: (String) -> Unit) {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
         }
         player.addListener(l)
-        onDispose { player.removeListener(l); player.release(); musicPlayer.release(); voicePlayer.release(); sfxPlayer.release(); recorder.stop() }
+        onDispose { player.removeListener(l); player.release(); musicPlayer.release(); voicePlayer.release(); sfxPlayer.release(); recorder.stop(); tts.shutdown() }
     }
 
     fun idxAt(ms: Long): Int {
@@ -2794,6 +2830,77 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         Text("टिप: पहले आवाज़ रिकॉर्ड और साफ़ करो, फिर संगीत तैयार करो, ताकि ducking सही बैठे।", fontSize = 11.sp)
                     }
+                    "tts" -> {
+                        Text("🗣 लिखो → आवाज़ बनाओ (Text to Speech)", style = MaterialTheme.typography.titleSmall)
+                        Text("टेक्स्ट लिखो, ऐप खुद बोलकर आवाज़ बना देगा। बिना माइक के voice-over। पीली लाइन जहाँ है वहीं से आवाज़ शुरू होगी।", fontSize = 11.sp)
+                        OutlinedTextField(value = ttsText, onValueChange = { ttsText = it },
+                            label = { Text("जो बुलवाना है वो लिखो") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5)
+                        Text("भाषा", fontSize = 12.sp)
+                        ChipRow(listOf("हिंदी", "English"), ttsLang) { ttsLang = it }
+                        Text("बोलने की गति", fontSize = 12.sp)
+                        ChipRow(listOf("धीमी", "सामान्य", "तेज़", "बहुत तेज़"), ttsSpeed) { ttsSpeed = it }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(checked = ttsAddTitle, onCheckedChange = { ttsAddTitle = it })
+                            Spacer(Modifier.width(8.dp))
+                            Text("यही टेक्स्ट स्क्रीन पर टाइटल भी बनाओ", fontSize = 12.sp)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Button(enabled = !audioBusy && !recording && ttsText.isNotBlank() && clips.isNotEmpty(), onClick = {
+                            if (!ttsOk) { status = "बोलने वाला engine अभी तैयार नहीं, थोड़ी देर बाद दबाओ" }
+                            else {
+                                val loc = if (ttsLang == 0) Locale("hi", "IN") else Locale("en", "IN")
+                                val lr = tts.setLanguage(loc)
+                                if (lr == android.speech.tts.TextToSpeech.LANG_MISSING_DATA || lr == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) {
+                                    status = "फ़ोन में ${if (ttsLang == 0) "हिंदी" else "English"} आवाज़ नहीं है। Settings → भाषा → Text-to-speech में Google की आवाज़ डाउनलोड करो"
+                                } else {
+                                    tts.setSpeechRate(floatArrayOf(0.75f, 1f, 1.25f, 1.5f)[ttsSpeed])
+                                    audioBusy = true
+                                    status = "आवाज़ बन रही है…"
+                                    val txt = ttsText.trim()
+                                    val startAt = posNow
+                                    val addT = ttsAddTitle
+                                    scope.launch {
+                                        try {
+                                            val tmp = File(ctx.filesDir, "tts_tmp.wav")
+                                            tmp.delete()
+                                            val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
+                                            tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                                                override fun onStart(id: String?) {}
+                                                override fun onDone(id: String?) { done.complete(true) }
+                                                @Deprecated("old") override fun onError(id: String?) { done.complete(false) }
+                                            })
+                                            val rc = tts.synthesizeToFile(txt, android.os.Bundle(), tmp, "cutkaro_tts")
+                                            val okSyn = if (rc == android.speech.tts.TextToSpeech.SUCCESS) (kotlinx.coroutines.withTimeoutOrNull(60000L) { done.await() } ?: false) else false
+                                            if (!okSyn || !tmp.exists()) { status = "आवाज़ नहीं बन पाई"; }
+                                            else {
+                                                val nf = File(ctx.filesDir, "voice_${System.currentTimeMillis()}.wav")
+                                                val durMsOut = withContext(Dispatchers.Default) {
+                                                    val pc = readWavAny(tmp)
+                                                    if (pc == null) -1L else {
+                                                        val lead = (startAt * pc.rate / 1000).toInt() * pc.ch
+                                                        val all = ShortArray(lead + pc.data.size)
+                                                        System.arraycopy(pc.data, 0, all, lead, pc.data.size)
+                                                        writeWav(nf, all, pc.rate, pc.ch)
+                                                        (pc.data.size / pc.ch) * 1000L / pc.rate
+                                                    }
+                                                }
+                                                tmp.delete()
+                                                if (durMsOut <= 0) { status = "आवाज़ पढ़ी नहीं जा सकी" }
+                                                else {
+                                                    voice?.delete(); voiceBackup?.delete(); voiceBackup = null
+                                                    voice = nf; voiceStart = startAt; voiceDur = durMsOut; voiceVer++
+                                                    if (addT) titles = titles + Title(txt, startAt, durMsOut.coerceAtLeast(1000L), 1)
+                                                    status = "आवाज़ बन गई ✅ — नीला पट्टा timeline में है"
+                                                }
+                                            }
+                                        } catch (e: Throwable) { status = "गड़बड़: ${e.message}" }
+                                        audioBusy = false
+                                    }
+                                }
+                            }
+                        }) { Text(if (audioBusy) "⏳ रुको…" else "🗣 बोलकर आवाज़ बनाओ") }
+                        Text("नई आवाज़ पुरानी voice-over की जगह लेगी। बाद में 🎙 आवाज़ बदलो और गूंज भी लगा सकते हो, और 🤖 Auto कैप्शन भी चलेगा।", fontSize = 11.sp)
+                    }
                     "sfx" -> {
                         Text("🔊 साउंड इफ़ेक्ट", style = MaterialTheme.typography.titleSmall)
                         Text("पीली लाइन जहाँ है वहाँ आवाज़ जुड़ेगी। पहले लाइन सही जगह रखो।", fontSize = 11.sp)
@@ -2945,6 +3052,7 @@ fun Editor(speak: (String) -> Unit) {
                         ToolBtn("🎵", "संगीत/आवाज़", panel == "audio") { pn("audio") }
                         ToolBtn("🎧", "स्टूडियो", panel == "astu") { pn("astu") }
                         ToolBtn("🔊", "साउंड FX", panel == "sfx") { pn("sfx") }
+                        ToolBtn("🗣", "लिखो→बोलो", panel == "tts") { pn("tts") }
                     }
                     "ai" -> {
                         ToolBtn("🤖", "Auto कैप्शन", panel == "cap") { pn("cap") }
