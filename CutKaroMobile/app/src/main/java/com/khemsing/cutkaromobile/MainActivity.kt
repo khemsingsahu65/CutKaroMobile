@@ -145,8 +145,9 @@ val styles = listOf(
     TStyle("इमोजी बड़ा", 0xFFFFFFFF.toInt(), 0x00000000, 220, false, 3)
 )
 val emojis = listOf("👍", "🔔", "❤️", "🔥", "🙏", "🕉️", "😍", "⭐", "🎉", "🚩")
-val voicePitchLabels = listOf("भारी आवाज़", "सामान्य", "पतली आवाज़", "चिपमंक")
-val voicePitchValues = listOf(0.8f, 1f, 1.25f, 1.5f)
+val voicePitchLabels = listOf("बहुत भारी", "भारी आवाज़", "सामान्य", "पतली आवाज़", "बहुत पतली", "चिपमंक")
+val voicePitchValues = listOf(0.65f, 0.8f, 1f, 1.25f, 1.5f, 1.8f)
+val echoLabels = listOf("हल्की गूंज", "कमरा (Room)", "हॉल (Reverb)", "गहरी गूंज")
 val fadeOpts = listOf("बंद", "0.5 सेकंड", "1 सेकंड", "2 सेकंड")
 val fadeMs = listOf(0L, 500L, 1000L, 2000L)
 val looks = listOf("सामान्य", "चमकीला", "कॉन्ट्रास्ट", "गर्म रंग", "ब्लैक-व्हाइट")
@@ -731,6 +732,351 @@ fun speechRanges(ctx: Context, c: Clip, minSilMs: Long): List<Pair<Long, Long>> 
         .filter { it.second - it.first >= 400 }
 }
 
+
+// ===================== ऑडियो स्टूडियो =====================
+class Pcm(val data: ShortArray, val rate: Int, val ch: Int)
+
+/** किसी भी ऑडियो/वीडियो फ़ाइल की आवाज़ को PCM में बदलो (startMs से endMs तक) */
+fun decodePcm(ctx: Context, uri: Uri, startMs: Long, endMs: Long): Pcm? {
+    val ex = android.media.MediaExtractor()
+    ex.setDataSource(ctx, uri, null)
+    var track = -1
+    for (i in 0 until ex.trackCount) {
+        val m = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME) ?: ""
+        if (m.startsWith("audio/")) { track = i; break }
+    }
+    if (track < 0) { ex.release(); return null }
+    ex.selectTrack(track)
+    val fmt = ex.getTrackFormat(track)
+    var rate = fmt.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+    var ch = fmt.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+    val codec = android.media.MediaCodec.createDecoderByType(fmt.getString(android.media.MediaFormat.KEY_MIME)!!)
+    codec.configure(fmt, null, null, 0)
+    codec.start()
+    if (startMs > 0) ex.seekTo(startMs * 1000, android.media.MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+    val endUs = if (endMs > 0) endMs * 1000 else Long.MAX_VALUE
+    val info = android.media.MediaCodec.BufferInfo()
+    val bos = java.io.ByteArrayOutputStream()
+    var inDone = false
+    var outDone = false
+    while (!outDone) {
+        if (!inDone) {
+            val ii = codec.dequeueInputBuffer(10000)
+            if (ii >= 0) {
+                val ib = codec.getInputBuffer(ii)!!
+                val n = ex.readSampleData(ib, 0)
+                val t = ex.sampleTime
+                if (n < 0 || t > endUs) {
+                    codec.queueInputBuffer(ii, 0, 0, 0, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    inDone = true
+                } else {
+                    codec.queueInputBuffer(ii, 0, n, t, 0)
+                    ex.advance()
+                }
+            }
+        }
+        val oi = codec.dequeueOutputBuffer(info, 10000)
+        if (oi >= 0) {
+            if (info.size > 0) {
+                val ob = codec.getOutputBuffer(oi)!!
+                ob.position(info.offset)
+                ob.limit(info.offset + info.size)
+                val tmp = ByteArray(info.size)
+                ob.get(tmp)
+                bos.write(tmp)
+            }
+            codec.releaseOutputBuffer(oi, false)
+            if (info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outDone = true
+        } else if (oi == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+            val f = codec.outputFormat
+            rate = f.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+            ch = f.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+        }
+    }
+    codec.stop(); codec.release(); ex.release()
+    val bytes = bos.toByteArray()
+    val sh = ShortArray(bytes.size / 2)
+    java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.nativeOrder()).asShortBuffer().get(sh)
+    return Pcm(sh, rate, maxOf(ch, 1))
+}
+
+fun wavHeader(dataBytes: Long, rate: Int, ch: Int): ByteArray {
+    val h = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    h.put("RIFF".toByteArray()); h.putInt((36 + dataBytes).toInt()); h.put("WAVE".toByteArray())
+    h.put("fmt ".toByteArray()); h.putInt(16); h.putShort(1); h.putShort(ch.toShort())
+    h.putInt(rate); h.putInt(rate * ch * 2); h.putShort((ch * 2).toShort()); h.putShort(16)
+    h.put("data".toByteArray()); h.putInt(dataBytes.toInt())
+    return h.array()
+}
+
+fun writeWav(out: File, sh: ShortArray, rate: Int, ch: Int) {
+    FileOutputStream(out).use { o ->
+        o.write(wavHeader(sh.size * 2L, rate, ch))
+        val bb = java.nio.ByteBuffer.allocate(16384).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        var i = 0
+        while (i < sh.size) {
+            bb.clear()
+            val n = minOf(8192, sh.size - i)
+            for (k in 0 until n) bb.putShort(sh[i + k])
+            o.write(bb.array(), 0, n * 2)
+            i += n
+        }
+    }
+}
+
+/** WAV फ़ाइल (हमारी ही बनाई, 44 बाइट header) को पढ़ो */
+fun readWav(f: File): Pcm {
+    val all = f.readBytes()
+    val bb = java.nio.ByteBuffer.wrap(all).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    val ch = bb.getShort(22).toInt()
+    val rate = bb.getInt(24)
+    val n = (all.size - 44) / 2
+    val sh = ShortArray(n)
+    bb.position(44)
+    bb.asShortBuffer().get(sh)
+    return Pcm(sh, rate, maxOf(ch, 1))
+}
+
+/** संगीत को तैयार करो: टुकड़ा काटना, फेड-इन/आउट, बोलते समय आवाज़ कम (ducking), आवाज़ बराबर (normalize). लंबाई = video की लंबाई */
+fun renderMusic(
+    ctx: Context, src: Uri, trimStartMs: Long, trimEndMs: Long, totalMs: Long,
+    fadeInMs: Long, fadeOutMs: Long, duck: List<Pair<Long, Long>>?, normalize: Boolean, out: File
+): Boolean {
+    val pcm = decodePcm(ctx, src, trimStartMs, trimEndMs) ?: return false
+    val ch = pcm.ch
+    val rate = pcm.rate
+    val srcFrames = pcm.data.size / ch
+    if (srcFrames <= 0) return false
+    val outFrames = (totalMs * rate / 1000).coerceAtLeast(1)
+    var scale = 1f
+    if (normalize) {
+        var peak = 1
+        for (v in pcm.data) { val a = Math.abs(v.toInt()); if (a > peak) peak = a }
+        scale = minOf(0.89f * 32767f / peak, 4f)
+    }
+    val fiF = fadeInMs * rate / 1000
+    val foF = fadeOutMs * rate / 1000
+    val blockMs = 10L
+    val blockFrames = (rate * blockMs / 1000).toInt().coerceAtLeast(1)
+    var g = 1f
+    FileOutputStream(out).use { o ->
+        o.write(wavHeader(outFrames * ch * 2, rate, ch))
+        val bb = java.nio.ByteBuffer.allocate(blockFrames * ch * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        var f = 0L
+        while (f < outFrames) {
+            val n = minOf(blockFrames.toLong(), outFrames - f).toInt()
+            val tMs = f * 1000 / rate
+            var speech = false
+            if (duck != null) for (r in duck) if (tMs >= r.first && tMs < r.second) { speech = true; break }
+            val target = if (speech) 0.22f else 1f
+            g += (target - g) * (if (target < g) 0.35f else 0.06f)
+            bb.clear()
+            for (k in 0 until n) {
+                val fr = f + k
+                var gain = g * scale
+                if (fiF > 0 && fr < fiF) gain *= fr.toFloat() / fiF
+                if (foF > 0 && fr > outFrames - foF) gain *= (outFrames - fr).toFloat() / foF
+                val sf = (fr % srcFrames).toInt()
+                for (c in 0 until ch) {
+                    val v = (pcm.data[sf * ch + c] * gain).toInt().coerceIn(-32768, 32767)
+                    bb.putShort(v.toShort())
+                }
+            }
+            o.write(bb.array(), 0, n * ch * 2)
+            f += n
+        }
+    }
+    return true
+}
+
+/** आवाज़ साफ़ करो: low-rumble हटाओ, शोर कम (noise gate), आवाज़ बराबर */
+fun cleanVoice(src: File, dst: File) {
+    val p = readWav(src)
+    val x = p.data
+    val y = ShortArray(x.size)
+    val a = 0.969
+    var py = 0.0
+    var px = 0.0
+    for (i in x.indices) {
+        val xi = x[i].toDouble()
+        val yi = a * (py + xi - px)
+        px = xi; py = yi
+        y[i] = yi.toInt().coerceIn(-32768, 32767).toShort()
+    }
+    val win = (p.rate / 50).coerceAtLeast(1)
+    val nw = y.size / win
+    if (nw > 2) {
+        val rms = DoubleArray(nw)
+        for (w in 0 until nw) {
+            var sq = 0.0
+            for (k in 0 until win) { val v = y[w * win + k].toDouble(); sq += v * v }
+            rms[w] = Math.sqrt(sq / win)
+        }
+        val sorted = rms.sorted()
+        val floor = sorted[(nw * 0.2).toInt().coerceIn(0, nw - 1)]
+        val thr = maxOf(floor * 2.0, 80.0)
+        var g = 1.0
+        for (w in 0 until nw) {
+            val target = if (rms[w] < thr) 0.12 else 1.0
+            g += (target - g) * (if (target < g) 0.3 else 0.6)
+            for (k in 0 until win) y[w * win + k] = (y[w * win + k] * g).toInt().coerceIn(-32768, 32767).toShort()
+        }
+    }
+    var peak = 1
+    for (v in y) { val q = Math.abs(v.toInt()); if (q > peak) peak = q }
+    val sc = minOf(0.9 * 32767.0 / peak, 8.0)
+    for (i in y.indices) y[i] = (y[i] * sc).toInt().coerceIn(-32768, 32767).toShort()
+    writeWav(dst, y, p.rate, p.ch)
+}
+
+/** WAV में जहाँ आवाज़ है वे हिस्से (ms) */
+fun wavSpeechRanges(f: File): List<Pair<Long, Long>> {
+    val p = readWav(f)
+    val win = (p.rate / 50).coerceAtLeast(1) * p.ch
+    val nw = p.data.size / win
+    if (nw < 3) return emptyList()
+    val rms = DoubleArray(nw)
+    for (w in 0 until nw) {
+        var sq = 0.0
+        for (k in 0 until win) { val v = p.data[w * win + k].toDouble(); sq += v * v }
+        rms[w] = Math.sqrt(sq / win)
+    }
+    val sorted = rms.sorted()
+    val floor = sorted[(nw * 0.2).toInt().coerceIn(0, nw - 1)]
+    val thr = maxOf(floor * 2.5, 200.0)
+    val out = mutableListOf<Pair<Long, Long>>()
+    var st = -1
+    var last = -1
+    for (w in 0 until nw) {
+        if (rms[w] > thr) { if (st < 0) st = w; last = w }
+        else if (st >= 0 && w - last > 15) { out.add(Pair(st * 20L - 100, (last + 1) * 20L + 100)); st = -1 }
+    }
+    if (st >= 0) out.add(Pair(st * 20L - 100, (last + 1) * 20L + 100))
+    return out
+}
+
+/** waveform के लिए ऊँचाइयाँ (0..1) */
+fun wavPeaks(f: File, n: Int): FloatArray {
+    val res = FloatArray(n)
+    try {
+        val p = readWav(f)
+        val frames = p.data.size / p.ch
+        if (frames <= 0) return res
+        val per = maxOf(frames / n, 1)
+        for (b in 0 until n) {
+            var m = 0
+            val st = b * per
+            val en = minOf(st + per, frames)
+            var i = st
+            while (i < en) {
+                val a = Math.abs(p.data[i * p.ch].toInt())
+                if (a > m) m = a
+                i += maxOf(per / 40, 1)
+            }
+            res[b] = m / 32768f
+        }
+    } catch (e: Exception) {}
+    return res
+}
+
+// ---- साउंड इफ़ेक्ट (कोड से बनी आवाज़ें, 22050 Hz mono) ----
+val sfxNames = listOf("व्हूश", "डिंग", "पॉप", "बूम", "क्लिक")
+const val SFX_RATE = 22050
+
+fun synthSfx(kind: Int): ShortArray {
+    val rnd = java.util.Random(7)
+    val dur = when (kind) { 0 -> 0.9; 1 -> 1.0; 2 -> 0.15; 3 -> 1.3; else -> 0.05 }
+    val n = (dur * SFX_RATE).toInt()
+    val out = ShortArray(n)
+    var lp = 0.0
+    var ph = 0.0
+    for (i in 0 until n) {
+        val t = i.toDouble() / SFX_RATE
+        val v: Double = when (kind) {
+            0 -> {
+                val env = Math.sin(Math.PI * t / dur)
+                val a = 0.02 + 0.5 * env
+                lp += a * ((rnd.nextDouble() * 2 - 1) - lp)
+                lp * env * 2.2
+            }
+            1 -> (Math.sin(2 * Math.PI * 880 * t) + 0.5 * Math.sin(2 * Math.PI * 1760 * t) + 0.25 * Math.sin(2 * Math.PI * 2640 * t)) * Math.exp(-5 * t) * 0.45
+            2 -> {
+                ph += 2 * Math.PI * (600 - 3000 * t) / SFX_RATE
+                Math.sin(ph) * Math.exp(-28 * t) * 0.8
+            }
+            3 -> {
+                ph += 2 * Math.PI * (110 - 55 * t) / SFX_RATE
+                lp += 0.05 * ((rnd.nextDouble() * 2 - 1) - lp)
+                (Math.sin(ph) * 0.9 + lp * 1.5) * Math.exp(-3.2 * t)
+            }
+            else -> (rnd.nextDouble() * 2 - 1) * Math.exp(-120 * t) * 0.7
+        }
+        out[i] = (v * 30000).toInt().coerceIn(-32768, 32767).toShort()
+    }
+    return out
+}
+
+fun renderSfxTrack(list: List<Pair<Int, Long>>, totalMs: Long, out: File) {
+    val len = (maxOf(totalMs, (list.maxOfOrNull { it.second } ?: 0L) + 2000) * SFX_RATE / 1000).toInt()
+    val mix = IntArray(len)
+    val cache = HashMap<Int, ShortArray>()
+    for ((kind, at) in list) {
+        val snd = cache.getOrPut(kind) { synthSfx(kind) }
+        val st = (at * SFX_RATE / 1000).toInt()
+        for (i in snd.indices) {
+            val j = st + i
+            if (j in 0 until len) mix[j] += snd[i].toInt()
+        }
+    }
+    val sh = ShortArray(len) { mix[it].coerceIn(-32768, 32767).toShort() }
+    writeWav(out, sh, SFX_RATE, 1)
+}
+
+@Composable
+fun Wave(pk: FloatArray?, color: Color, modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val p = pk ?: return@Canvas
+        if (p.isEmpty()) return@Canvas
+        val w = size.width
+        val h = size.height
+        val step = w / p.size
+        for (i in p.indices) {
+            val x = i * step + step / 2
+            val a = (p[i] * h).coerceAtLeast(1f)
+            drawLine(color, androidx.compose.ui.geometry.Offset(x, (h - a) / 2), androidx.compose.ui.geometry.Offset(x, (h + a) / 2), strokeWidth = maxOf(step * 0.7f, 1f))
+        }
+    }
+}
+
+/** आवाज़ में गूंज / reverb: kind 0..3 */
+fun addEcho(src: File, dst: File, kind: Int) {
+    val p = readWav(src)
+    val x = p.data
+    val delays: IntArray
+    val gains: FloatArray
+    when (kind) {
+        0 -> { delays = intArrayOf(180); gains = floatArrayOf(0.35f) }
+        1 -> { delays = intArrayOf(23, 41, 59, 77); gains = floatArrayOf(0.3f, 0.25f, 0.2f, 0.15f) }
+        2 -> { delays = intArrayOf(37, 53, 79, 97, 131, 163); gains = floatArrayOf(0.35f, 0.32f, 0.28f, 0.24f, 0.2f, 0.16f) }
+        else -> { delays = intArrayOf(300, 600, 900); gains = floatArrayOf(0.5f, 0.35f, 0.22f) }
+    }
+    val tail = if (kind == 3) p.rate * 2 else p.rate / 2
+    val n = x.size + tail
+    val y = FloatArray(n)
+    for (i in x.indices) y[i] += x[i].toFloat()
+    for (d in delays.indices) {
+        val off = delays[d] * p.rate / 1000
+        val g = gains[d]
+        for (i in x.indices) { val j = i + off; if (j < n) y[j] += x[i] * g }
+        if (kind == 2) for (i in x.indices) { val j = i + off * 2; if (j < n) y[j] += x[i] * g * g }
+    }
+    var peak = 1f
+    for (v in y) { val a = Math.abs(v); if (a > peak) peak = a }
+    val sc = minOf(0.9f * 32767f / peak, 1.5f)
+    val out = ShortArray(n) { (y[it] * sc).toInt().coerceIn(-32768, 32767).toShort() }
+    writeWav(dst, out, p.rate, p.ch)
+}
+
 class Saved(
     val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>, val music: Uri?, val musicName: String,
     val vol: Float, val fmt: Int, val look: Int
@@ -872,7 +1218,7 @@ fun Editor(speak: (String) -> Unit) {
     var cat by remember { mutableStateOf("") }
     var silSel by remember { mutableStateOf(1) }
     var silBusy by remember { mutableStateOf(false) }
-    var voicePitchSel by remember { mutableStateOf(1) }
+    var voicePitchSel by remember { mutableStateOf(2) }
     var thumbText by remember { mutableStateOf("") }
     var thumbColor by remember { mutableStateOf(0) }
     var thumbPos by remember { mutableStateOf(0) }
@@ -903,6 +1249,22 @@ fun Editor(speak: (String) -> Unit) {
     var voiceVol by remember { mutableStateOf(1f) }
     var voiceVer by remember { mutableStateOf(0) }
     var recording by remember { mutableStateOf(false) }
+    var musicOrig by remember { mutableStateOf<Uri?>(null) }
+    var mSrcDur by remember { mutableStateOf(0L) }
+    var mTrimS by remember { mutableFloatStateOf(0f) }
+    var mTrimE by remember { mutableFloatStateOf(1f) }
+    var mFadeIn by remember { mutableIntStateOf(0) }
+    var mFadeOut by remember { mutableIntStateOf(0) }
+    var mDuck by remember { mutableStateOf(true) }
+    var mNorm by remember { mutableStateOf(true) }
+    var audioBusy by remember { mutableStateOf(false) }
+    var sfxList by remember { mutableStateOf<List<Pair<Int, Long>>>(emptyList()) }
+    var sfxFile by remember { mutableStateOf<File?>(null) }
+    var sfxVer by remember { mutableStateOf(0) }
+    var sfxSel by remember { mutableIntStateOf(0) }
+    var musicPk by remember { mutableStateOf<FloatArray?>(null) }
+    var voiceBackup by remember { mutableStateOf<File?>(null) }
+    var voicePk by remember { mutableStateOf<FloatArray?>(null) }
     var recStartMs by remember { mutableStateOf(0L) }
     val recorder = remember { VoiceRec() }
     var fadeInSel by remember { mutableIntStateOf(0) }
@@ -914,12 +1276,13 @@ fun Editor(speak: (String) -> Unit) {
     val player = remember { ExoPlayer.Builder(ctx).build() }
     val musicPlayer = remember { ExoPlayer.Builder(ctx).build() }
     val voicePlayer = remember { ExoPlayer.Builder(ctx).build() }
+    val sfxPlayer = remember { ExoPlayer.Builder(ctx).build() }
     DisposableEffect(Unit) {
         val l = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
         }
         player.addListener(l)
-        onDispose { player.removeListener(l); player.release(); musicPlayer.release(); voicePlayer.release(); recorder.stop() }
+        onDispose { player.removeListener(l); player.release(); musicPlayer.release(); voicePlayer.release(); sfxPlayer.release(); recorder.stop() }
     }
 
     fun idxAt(ms: Long): Int {
@@ -974,7 +1337,7 @@ fun Editor(speak: (String) -> Unit) {
         }
     }
     val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
-        if (u != null) { keepAccess(ctx, u); music = u; musicName = nameOf(ctx, u) }
+        if (u != null) { keepAccess(ctx, u); music = u; musicName = nameOf(ctx, u); musicOrig = u; musicPk = null }
     }
 
     LaunchedEffect(clips) {
@@ -1068,6 +1431,28 @@ fun Editor(speak: (String) -> Unit) {
         } else voicePlayer.clearMediaItems()
     }
     LaunchedEffect(voiceVol) { voicePlayer.volume = voiceVol }
+    LaunchedEffect(musicOrig) {
+        val u = musicOrig
+        mSrcDur = if (u != null) withContext(Dispatchers.IO) { durOf(ctx, u) } else 0L
+    }
+    LaunchedEffect(music) {
+        val m = music
+        musicPk = if (m != null && m.scheme == "file") withContext(Dispatchers.IO) { wavPeaks(File(m.path!!), 300) } else null
+    }
+    LaunchedEffect(voiceVer) {
+        val v = voice
+        voicePk = if (v != null) withContext(Dispatchers.IO) { wavPeaks(v, 200) } else null
+    }
+    LaunchedEffect(sfxVer) {
+        val f = sfxFile
+        if (f != null) { sfxPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(f))); sfxPlayer.prepare() }
+        else sfxPlayer.clearMediaItems()
+    }
+    LaunchedEffect(playing, sfxVer) {
+        if (sfxFile != null) {
+            if (playing) { sfxPlayer.seekTo(posNow); sfxPlayer.play() } else sfxPlayer.pause()
+        } else sfxPlayer.pause()
+    }
     LaunchedEffect(playing, voiceVer, recording) {
         if (voice != null && !recording) {
             if (playing) { voicePlayer.seekTo(posNow); voicePlayer.play() } else voicePlayer.pause()
@@ -1247,7 +1632,7 @@ fun Editor(speak: (String) -> Unit) {
     fun doExport() {
         if (clips.isEmpty() || exporting) return
         player.pause()
-        musicPlayer.pause(); voicePlayer.pause()
+        musicPlayer.pause(); voicePlayer.pause(); sfxPlayer.pause()
         exporting = true; progress = 0f; status = "Export चल रहा है…"
         scope.launch {
             try {
@@ -1311,6 +1696,10 @@ fun Editor(speak: (String) -> Unit) {
                     val vi = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(vf)))
                         .setEffects(Effects(vps, listOf<Effect>())).build()
                     seqs.add(EditedMediaItemSequence.Builder().addItem(vi).build())
+                }
+                sfxFile?.let { sf ->
+                    val si = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(sf))).build()
+                    seqs.add(EditedMediaItemSequence.Builder().addItem(si).build())
                 }
                 val vfx = mutableListOf<Effect>()
                 when (fmtSel) {
@@ -1625,7 +2014,7 @@ fun Editor(speak: (String) -> Unit) {
         Spacer(Modifier.height(4.dp))
 
         // ---- Multi Timeline ----
-        val tlH = 84 + (if (pics.isNotEmpty()) 28 else 0) + (if (titles.isNotEmpty()) 28 else 0) + (if (music != null) 28 else 0) + (if (voice != null) 28 else 0)
+        val tlH = 84 + (if (pics.isNotEmpty()) 28 else 0) + (if (titles.isNotEmpty()) 28 else 0) + (if (music != null) 28 else 0) + (if (voice != null) 28 else 0) + (if (sfxList.isNotEmpty()) 28 else 0)
         BoxWithConstraints(Modifier.fillMaxWidth().height(tlH.dp).background(Color(0xFF0D1B2A))) {
             val half = maxWidth / 2
             Column(Modifier.horizontalScroll(scroll).padding(start = half, end = half)) {
@@ -1738,6 +2127,7 @@ fun Editor(speak: (String) -> Unit) {
                 if (music != null) {
                     Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
                         Box(Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF2E7D32))) {
+                            Wave(musicPk, Color(0x99FFFFFF), Modifier.fillMaxSize().padding(vertical = 2.dp))
                             Text("🎵 $musicName", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                 fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
                         }
@@ -1750,8 +2140,20 @@ fun Editor(speak: (String) -> Unit) {
                                 .width((voiceDur / 1000f * DP_PER_SEC).dp)
                                 .fillMaxHeight().padding(2.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF1565C0))
                         ) {
+                            Wave(voicePk, Color(0x99FFFFFF), Modifier.fillMaxSize().padding(vertical = 2.dp))
                             Text("🎙 आवाज़", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                 fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
+                        }
+                    }
+                }
+                if (sfxList.isNotEmpty()) {
+                    Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
+                        for ((k, at) in sfxList) {
+                            Box(
+                                Modifier.offset(x = (at / 1000f * DP_PER_SEC).dp).padding(vertical = 3.dp).width(26.dp).fillMaxHeight()
+                                    .clip(RoundedCornerShape(6.dp)).background(Color(0xFFD84315)),
+                                contentAlignment = Alignment.Center
+                            ) { Text("🔊", fontSize = 11.sp) }
                         }
                     }
                 }
@@ -1762,6 +2164,7 @@ fun Editor(speak: (String) -> Unit) {
                 if (titles.isNotEmpty()) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🅣", fontSize = 14.sp) }
                 if (music != null) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🎵", fontSize = 14.sp) }
                 if (voice != null) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🎙", fontSize = 14.sp) }
+                if (sfxList.isNotEmpty()) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🔊", fontSize = 14.sp) }
             }
             Box(Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color(0xFFFFEB3B)))
         }
@@ -2094,7 +2497,7 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Button(onClick = { musicPicker.launch(arrayOf("audio/*")) }) { Text("🎵 संगीत जोड़ो") }
-                            if (music != null) OutlinedButton(onClick = { music = null; musicName = "" }) { Text("✕ हटाओ") }
+                            if (music != null) OutlinedButton(onClick = { music = null; musicName = ""; musicOrig = null; musicPk = null }) { Text("✕ हटाओ") }
                         }
                         if (music != null) {
                             Text("संगीत: $musicName", fontSize = 12.sp)
@@ -2117,6 +2520,28 @@ fun Editor(speak: (String) -> Unit) {
                             Text("आवाज़ बदलो (Voice changer)", fontSize = 12.sp)
                             ChipRow(voicePitchLabels, voicePitchSel) { voicePitchSel = it }
                             Spacer(Modifier.height(4.dp))
+                            Text("गूंज / Echo लगाओ", fontSize = 12.sp)
+                            ChipRow(echoLabels, -1) { k ->
+                                val vf = voice
+                                if (vf != null && !audioBusy && !recording) {
+                                    audioBusy = true
+                                    status = "गूंज लग रही है…"
+                                    scope.launch {
+                                        try {
+                                            val nf = File(ctx.filesDir, "voice_${System.currentTimeMillis()}.wav")
+                                            withContext(Dispatchers.Default) { addEcho(vf, nf, k) }
+                                            voiceBackup?.delete(); voiceBackup = vf
+                                            voice = nf; voiceDur = voiceDur + (if (k == 3) 2000L else 500L); voiceVer++
+                                            status = "गूंज लग गई ✅ (वापस लेने के लिए ↩ दबाओ)"
+                                        } catch (e: Throwable) { status = "गड़बड़: ${e.message}" }
+                                        audioBusy = false
+                                    }
+                                }
+                            }
+                            if (voiceBackup != null) OutlinedButton(onClick = {
+                                val b = voiceBackup
+                                if (b != null) { voice?.delete(); voice = b; voiceBackup = null; voiceVer++ }
+                            }) { Text("↩ गूंज वापस लो") }
                             Text("आवाज़ की तेज़ी: ${(voiceVol * 100).toInt()}%", fontSize = 12.sp)
                             Slider(value = voiceVol, onValueChange = { voiceVol = it }, valueRange = 0f..2f)
                             Text("नई रिकॉर्डिंग पुरानी आवाज़ की जगह ले लेगी। नीला पट्टा timeline में दिखेगा।", fontSize = 11.sp)
@@ -2267,6 +2692,147 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         Text("इसके बाद 🤖 AI → Auto कैप्शन से कैप्शन बनाओ और ⬇ Export दबाओ।", fontSize = 11.sp)
                     }
+                    "astu" -> {
+                        Text("🎧 ऑडियो स्टूडियो", style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(4.dp))
+                        Text("🎵 संगीत सुधारो", fontSize = 13.sp)
+                        if (musicOrig == null) {
+                            Text("पहले संगीत जोड़ो।", fontSize = 12.sp)
+                            Button(onClick = { musicPicker.launch(arrayOf("audio/*")) }) { Text("🎵 संगीत जोड़ो") }
+                        } else {
+                            Text("संगीत का हिस्सा चुनो: ${fmt((mTrimS * mSrcDur).toLong())} से ${fmt((mTrimE * mSrcDur).toLong())}", fontSize = 12.sp)
+                            Text("शुरू", fontSize = 11.sp)
+                            Slider(value = mTrimS, onValueChange = { mTrimS = it.coerceAtMost(mTrimE - 0.02f) }, valueRange = 0f..1f)
+                            Text("अंत", fontSize = 11.sp)
+                            Slider(value = mTrimE, onValueChange = { mTrimE = it.coerceAtLeast(mTrimS + 0.02f) }, valueRange = 0f..1f)
+                            Text("फेड-इन (धीरे से शुरू)", fontSize = 12.sp)
+                            ChipRow(listOf("बंद", "1 सेकंड", "2 सेकंड", "4 सेकंड"), mFadeIn) { mFadeIn = it }
+                            Text("फेड-आउट (धीरे से खत्म)", fontSize = 12.sp)
+                            ChipRow(listOf("बंद", "1 सेकंड", "2 सेकंड", "4 सेकंड"), mFadeOut) { mFadeOut = it }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Switch(checked = mDuck, onCheckedChange = { mDuck = it })
+                                Spacer(Modifier.width(8.dp))
+                                Text("बोलते समय संगीत अपने आप धीमा (Auto Ducking)", fontSize = 12.sp)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Switch(checked = mNorm, onCheckedChange = { mNorm = it })
+                                Spacer(Modifier.width(8.dp))
+                                Text("आवाज़ बराबर करो (Normalize)", fontSize = 12.sp)
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Button(enabled = !audioBusy, onClick = {
+                                val src = musicOrig
+                                if (src != null && clips.isNotEmpty()) {
+                                    audioBusy = true
+                                    status = "संगीत तैयार हो रहा है…"
+                                    val snapClips = clips
+                                    val tot = totalMs
+                                    val vF = voice
+                                    val ts = (mTrimS * mSrcDur).toLong()
+                                    val te = (mTrimE * mSrcDur).toLong()
+                                    val fin = longArrayOf(0, 1000, 2000, 4000)[mFadeIn]
+                                    val fout = longArrayOf(0, 1000, 2000, 4000)[mFadeOut]
+                                    val duckOn = mDuck
+                                    val nrm = mNorm
+                                    scope.launch {
+                                        try {
+                                            val ok = withContext(Dispatchers.Default) {
+                                                var duck: List<Pair<Long, Long>>? = null
+                                                if (duckOn) {
+                                                    val l = mutableListOf<Pair<Long, Long>>()
+                                                    for ((i, c) in snapClips.withIndex()) {
+                                                        if (c.mute) continue
+                                                        val base = startIn(snapClips, i)
+                                                        for (rg in speechRanges(ctx, c, 400)) {
+                                                            val a = base + ((rg.first - c.startMs) / c.speed).toLong()
+                                                            val b = base + ((rg.second - c.startMs) / c.speed).toLong()
+                                                            l.add(Pair(maxOf(a, 0L), b))
+                                                        }
+                                                    }
+                                                    if (vF != null) l.addAll(wavSpeechRanges(vF))
+                                                    duck = l
+                                                }
+                                                val out = File(ctx.filesDir, "music_${System.currentTimeMillis()}.wav")
+                                                val done = renderMusic(ctx, src, ts, if (te >= mSrcDur) 0L else te, tot, fin, fout, duck, nrm, out)
+                                                if (done) { music?.path?.let { if (music?.scheme == "file") File(it).delete() }; out } else null
+                                            }
+                                            if (ok is File) {
+                                                music = Uri.fromFile(ok)
+                                                musicName = nameOf(ctx, musicOrig!!) + " (प्रोसेस्ड)"
+                                                status = "संगीत तैयार ✅ — timeline में लहर दिखेगी"
+                                            } else status = "संगीत तैयार नहीं हुआ (फ़ाइल पढ़ी नहीं जा सकी)"
+                                        } catch (e: Throwable) { status = "गड़बड़: ${e.message}" }
+                                        audioBusy = false
+                                    }
+                                } else status = "पहले वीडियो जोड़ो"
+                            }) { Text(if (audioBusy) "⏳ रुको…" else "✨ संगीत तैयार करो") }
+                            Text("हर बार मूल गाने से नया बनता है। वीडियो की लंबाई बदलो तो फिर से दबाओ।", fontSize = 11.sp)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text("🎙 आवाज़ साफ़ करो", fontSize = 13.sp)
+                        if (voice == null) Text("पहले 🎵 संगीत/आवाज़ में अपनी आवाज़ रिकॉर्ड करो।", fontSize = 12.sp)
+                        else {
+                            Text("हल्का शोर, गुनगुनाहट कम होगी और आवाज़ बराबर होगी।", fontSize = 11.sp)
+                            Button(enabled = !audioBusy && !recording, onClick = {
+                                val vf = voice
+                                if (vf != null) {
+                                    audioBusy = true
+                                    status = "आवाज़ साफ़ हो रही है…"
+                                    scope.launch {
+                                        try {
+                                            val nf = File(ctx.filesDir, "voice_${System.currentTimeMillis()}.wav")
+                                            withContext(Dispatchers.Default) { cleanVoice(vf, nf) }
+                                            vf.delete()
+                                            voice = nf; voiceVer++
+                                            status = "आवाज़ साफ़ ✅"
+                                        } catch (e: Throwable) { status = "गड़बड़: ${e.message}" }
+                                        audioBusy = false
+                                    }
+                                }
+                            }) { Text("🧹 आवाज़ साफ़ करो") }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text("टिप: पहले आवाज़ रिकॉर्ड और साफ़ करो, फिर संगीत तैयार करो, ताकि ducking सही बैठे।", fontSize = 11.sp)
+                    }
+                    "sfx" -> {
+                        Text("🔊 साउंड इफ़ेक्ट", style = MaterialTheme.typography.titleSmall)
+                        Text("पीली लाइन जहाँ है वहाँ आवाज़ जुड़ेगी। पहले लाइन सही जगह रखो।", fontSize = 11.sp)
+                        ChipRow(sfxNames, sfxSel) { sfxSel = it }
+                        Spacer(Modifier.height(4.dp))
+                        Button(enabled = !audioBusy && clips.isNotEmpty(), onClick = {
+                            val nl = sfxList + Pair(sfxSel, posNow)
+                            val tot = totalMs
+                            audioBusy = true
+                            scope.launch {
+                                try {
+                                    val nf = File(ctx.filesDir, "sfx_${System.currentTimeMillis()}.wav")
+                                    withContext(Dispatchers.Default) { renderSfxTrack(nl, tot, nf) }
+                                    sfxFile?.delete()
+                                    sfxList = nl; sfxFile = nf; sfxVer++
+                                    status = "${sfxNames[sfxSel]} जुड़ गया ✅"
+                                } catch (e: Throwable) { status = "गड़बड़: ${e.message}" }
+                                audioBusy = false
+                            }
+                        }) { Text("➕ यहाँ जोड़ो (${fmt(posNow)})") }
+                        Spacer(Modifier.height(6.dp))
+                        sfxList.forEachIndexed { i, it ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("🔊 ${sfxNames[it.first]} — ${fmt(it.second)}", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                TextButton(onClick = {
+                                    val nl = sfxList.toMutableList().also { l -> l.removeAt(i) }
+                                    val tot = totalMs
+                                    scope.launch {
+                                        if (nl.isEmpty()) { sfxFile?.delete(); sfxFile = null; sfxList = emptyList(); sfxVer++ }
+                                        else {
+                                            val nf = File(ctx.filesDir, "sfx_${System.currentTimeMillis()}.wav")
+                                            withContext(Dispatchers.Default) { renderSfxTrack(nl, tot, nf) }
+                                            sfxFile?.delete(); sfxList = nl; sfxFile = nf; sfxVer++
+                                        }
+                                    }
+                                }) { Text("✕") }
+                            }
+                        }
+                    }
                     "sil" -> {
                         Text("🔇 चुप्पी हटाओ (Auto Jump-cut)", style = MaterialTheme.typography.titleSmall)
                         Text("video में जहाँ कोई बोल नहीं रहा, वह चुप्पी अपने आप कट जाती है और बोलने वाले टुकड़े बचते हैं। लंबे video और कहानी के लिए बहुत काम का है।", fontSize = 11.sp)
@@ -2377,6 +2943,8 @@ fun Editor(speak: (String) -> Unit) {
                     }
                     "audio" -> {
                         ToolBtn("🎵", "संगीत/आवाज़", panel == "audio") { pn("audio") }
+                        ToolBtn("🎧", "स्टूडियो", panel == "astu") { pn("astu") }
+                        ToolBtn("🔊", "साउंड FX", panel == "sfx") { pn("sfx") }
                     }
                     "ai" -> {
                         ToolBtn("🤖", "Auto कैप्शन", panel == "cap") { pn("cap") }
