@@ -32,6 +32,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -163,6 +164,19 @@ val formats = listOf("मूल", "16:9 YouTube", "9:16 Shorts", "1:1 चौक�
 
 fun srcLen(c: Clip): Long = c.endMs - c.startMs
 fun lenOf(c: Clip): Long = (srcLen(c) / c.speed).toLong()
+
+/** clip को उँगली से dxDp खिसकाने पर वह किस जगह (index) पर पहुँचेगा */
+fun reorderTarget(lens: List<Long>, from: Int, dxDp: Float): Int {
+    var start = 0f
+    for (j in 0 until from) start += lens[j] / 1000f * 30f
+    val center = start + lens[from] / 1000f * 30f / 2f + dxDp
+    var cum = 0f
+    for (j in lens.indices) {
+        cum += lens[j] / 1000f * 30f
+        if (center < cum) return j
+    }
+    return lens.lastIndex
+}
 val speedOpts = listOf("0.25x", "0.5x", "0.75x", "1x", "1.5x", "2x", "3x")
 val speedVals = listOf(0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f)
 fun startIn(list: List<Clip>, i: Int): Long = list.take(i).sumOf { lenOf(it) }
@@ -1798,6 +1812,8 @@ fun Editor(speak: (String) -> Unit) {
     val voicePlayer = remember { ExoPlayer.Builder(ctx).build() }
     val sfxPlayer = remember { ExoPlayer.Builder(ctx).build() }
     val pip = remember { PipState() }
+    var dragI by remember { mutableIntStateOf(-1) }
+    var dragDx by remember { mutableFloatStateOf(0f) }
     DisposableEffect(Unit) {
         val l = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
@@ -2671,6 +2687,7 @@ fun Editor(speak: (String) -> Unit) {
                         val n = Math.ceil((wDp.value / 54f).toDouble()).toInt().coerceIn(1, 8)
                         Box(
                             Modifier.width(wDp).fillMaxHeight().padding(2.dp)
+                                .graphicsLayer { if (dragI == i) { translationX = dragDx; alpha = 0.75f; scaleY = 1.08f } }
                                 .clip(RoundedCornerShape(6.dp))
                                 .border(
                                     if (i == sel) 3.dp else 1.dp,
@@ -2681,6 +2698,23 @@ fun Editor(speak: (String) -> Unit) {
                                     lockedSel = null
                                     gotoClip(i, clipsNow)
                                     seekGlobal(startIn(clipsNow, i) + 1)
+                                }
+                                .pointerInput(i) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { dragI = i; dragDx = 0f },
+                                        onDrag = { ch, d -> ch.consume(); dragDx += d.x },
+                                        onDragEnd = {
+                                            val from = dragI
+                                            val to = if (from in clipsNow.indices) reorderTarget(clipsNow.map { lenOf(it) }, from, dragDx / dpx) else from
+                                            dragI = -1; dragDx = 0f
+                                            if (from in clipsNow.indices && to != from) {
+                                                val l = clipsNow.toMutableList(); l.add(to, l.removeAt(from)); clips = l
+                                                gotoClip(to, l)
+                                                status = "clip ${from + 1} अब ${to + 1} नंबर पर है"
+                                            }
+                                        },
+                                        onDragCancel = { dragI = -1; dragDx = 0f }
+                                    )
                                 }
                         ) {
                             Row(Modifier.fillMaxSize()) {
@@ -2697,6 +2731,42 @@ fun Editor(speak: (String) -> Unit) {
                                 Modifier.align(Alignment.BottomStart).background(Color(0x99000000)).padding(horizontal = 4.dp),
                                 fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip
                             )
+                            if (i == sel) {
+                                Box(
+                                    Modifier.align(Alignment.CenterStart).width(20.dp).fillMaxHeight().background(Color(0xBBFFFFFF))
+                                        .pointerInput(i) {
+                                            detectHorizontalDragGestures(
+                                                onDragStart = { if (lockedSel == null) lockedSel = i },
+                                                onDragEnd = { lockedSel = null },
+                                                onDragCancel = { lockedSel = null }
+                                            ) { ch, d ->
+                                                ch.consume()
+                                                val cur = clipsNow.getOrNull(i) ?: return@detectHorizontalDragGestures
+                                                val dMs = (d / dpx / DP_PER_SEC * 1000f * cur.speed).toLong()
+                                                val ns = (cur.startMs + dMs).coerceIn(0L, cur.endMs - 500L)
+                                                clips = clipsNow.toMutableList().also { it[i] = cur.copy(startMs = ns) }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) { Text("‹", fontSize = 18.sp, color = Color.Black) }
+                                Box(
+                                    Modifier.align(Alignment.CenterEnd).width(20.dp).fillMaxHeight().background(Color(0xBBFFFFFF))
+                                        .pointerInput(i) {
+                                            detectHorizontalDragGestures(
+                                                onDragStart = { if (lockedSel == null) lockedSel = i },
+                                                onDragEnd = { lockedSel = null },
+                                                onDragCancel = { lockedSel = null }
+                                            ) { ch, d ->
+                                                ch.consume()
+                                                val cur = clipsNow.getOrNull(i) ?: return@detectHorizontalDragGestures
+                                                val dMs = (d / dpx / DP_PER_SEC * 1000f * cur.speed).toLong()
+                                                val ne = (cur.endMs + dMs).coerceIn(cur.startMs + 500L, cur.durMs)
+                                                clips = clipsNow.toMutableList().also { it[i] = cur.copy(endMs = ne) }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) { Text("›", fontSize = 18.sp, color = Color.Black) }
+                            }
                         }
                     }
                     Box(
@@ -3440,6 +3510,7 @@ fun Editor(speak: (String) -> Unit) {
                         Text("टिप: पहले आवाज़ रिकॉर्ड और साफ़ करो, फिर संगीत तैयार करो, ताकि ducking सही बैठे।", fontSize = 11.sp)
                     }
                     "pip" -> Part { PipPanel(pip, ctx) { status = it } }
+                    "stk" -> Part { StickerPanel(ctx) { f, em -> pics = pics + Pic(Uri.fromFile(f), em, posMs, 3000L, 0f, 0f, 0.25f); picSel = pics.size - 1; status = "स्टिकर जुड़ गया — preview में उँगली से हिलाओ" } }
                     "chroma" -> Part {
                         Text("🟩 ग्रीन स्क्रीन हटाओ (Chroma key)", style = MaterialTheme.typography.titleSmall)
                         Text("हरे (या नीले) पर्दे के आगे रिकॉर्ड किए video का पर्दा हट जाता है और पीछे आपका 🌄 बैकग्राउंड दिखता है।", fontSize = 11.sp)
@@ -3721,6 +3792,7 @@ fun Editor(speak: (String) -> Unit) {
                     }
                     "ovl" -> {
                         ToolBtn("🖼", "फोटो/लोगो", panel == "ovl") { pn("ovl") }
+                        ToolBtn("😀", "स्टिकर", panel == "stk") { pn("stk") }
                     }
                     "text" -> {
                         ToolBtn("🅣", "टाइटल", panel == "title") { pn("title") }

@@ -12,6 +12,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -104,6 +106,16 @@ fun PipPreview(p: PipState, bw: Dp, bh: Dp, ar: Float, isPlaying: () -> Boolean,
         Modifier.offset(offX, offY).size(w, h)
             .clip(RoundedCornerShape(2.dp))
             .then(if (p.border) Modifier.border(1.dp, Color.White) else Modifier)
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val bwPx = bw.toPx(); val bhPx = bh.toPx()
+                    val wPx = bwPx * p.size; val hPx = bhPx * p.size
+                    val tx = (bwPx - wPx).coerceAtLeast(1f); val ty = (bhPx - hPx).coerceAtLeast(1f)
+                    p.x = (p.x + pan.x / tx * 2f).coerceIn(-1f, 1f)
+                    p.y = (p.y + pan.y / ty * 2f).coerceIn(-1f, 1f)
+                    if (zoom != 1f) p.size = (p.size * zoom).coerceIn(0.15f, 0.7f)
+                }
+            }
     ) {
         AndroidView(
             factory = { PlayerView(it).apply { this.player = pp; useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM } },
