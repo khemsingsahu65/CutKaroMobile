@@ -1795,6 +1795,7 @@ fun Editor(speak: (String) -> Unit) {
     val musicPlayer = remember { ExoPlayer.Builder(ctx).build() }
     val voicePlayer = remember { ExoPlayer.Builder(ctx).build() }
     val sfxPlayer = remember { ExoPlayer.Builder(ctx).build() }
+    val pip = remember { PipState() }
     DisposableEffect(Unit) {
         val l = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
@@ -2237,6 +2238,8 @@ fun Editor(speak: (String) -> Unit) {
                 }
                 val seq = EditedMediaItemSequence.Builder().apply { items.forEach { addItem(it) } }.build()
                 val seqs = mutableListOf(seq)
+                val pipOutAspect = when (fmtSel) { 1 -> 16f / 9f; 2 -> 9f / 16f; 3 -> 1f; else -> srcAspect }
+                if (pip.uri != null) seqs.add(pipSequence(pip, totalMs, pipOutAspect))
                 music?.let { mu ->
                     val vp = ChannelMixingAudioProcessor()
                     vp.putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(musicVol))
@@ -2294,7 +2297,9 @@ fun Editor(speak: (String) -> Unit) {
                 if (titles.isNotEmpty() || imgs.isNotEmpty()) ovs.add(FrameOverlay(titles, imgs))
                 if (fadeInSel > 0 || fadeOutSel > 0) ovs.add(FadeOverlay(totalMs, fadeMs[fadeInSel], fadeMs[fadeOutSel]))
                 if (ovs.isNotEmpty()) vfx.add(OverlayEffect(ImmutableList.copyOf(ovs)))
-                val comp = Composition.Builder(seqs).setEffects(Effects(listOf<AudioProcessor>(), vfx)).build()
+                val compB = Composition.Builder(seqs).setEffects(Effects(listOf<AudioProcessor>(), vfx))
+                if (pip.uri != null) compB.setVideoCompositorSettings(pipSettings(pip))
+                val comp = compB.build()
                 val out = File(ctx.cacheDir, "cutkaro_out.mp4").also { it.delete() }
                 val tr = Transformer.Builder(ctx).addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
@@ -2475,7 +2480,7 @@ fun Editor(speak: (String) -> Unit) {
 
         val ar = when (fmtSel) { 1 -> 16f / 9f; 2 -> 9f / 16f; 3 -> 1f; else -> srcAspect }
         Part {
-        Box(Modifier.fillMaxWidth().height(if (panel.isEmpty()) 250.dp else 180.dp).background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(if (panel.isEmpty()) 250.dp else 180.dp).background(Color.Black).clickable { if (player.isPlaying) player.pause() else player.play() }, contentAlignment = Alignment.Center) {
             BoxWithConstraints(Modifier.fillMaxHeight().aspectRatio(ar).clip(RoundedCornerShape(2.dp))) {
                 val bw = maxWidth
                 val bh = maxHeight
@@ -2493,6 +2498,7 @@ fun Editor(speak: (String) -> Unit) {
                         rotationZ = -(clips.getOrNull(sel)?.rot ?: 0).toFloat()
                     }
                 )
+                if (pip.uri != null) PipPreview(pip, bw, bh, ar, { playing }, { globalPos() })
                 if (bgSel != 0) {
                     val bgp = if (bgSel > 0) bgPresets[bgSel - 1] else null
                     val bgi = bgImg?.asImageBitmap()
@@ -2732,7 +2738,7 @@ fun Editor(speak: (String) -> Unit) {
                 }
                 if (music != null) {
                     Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
-                        Box(Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF2E7D32))) {
+                        Box(Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF2E7D32)).clickable { panel = "audio" }) {
                             Wave(musicPk, Color(0x99FFFFFF), Modifier.fillMaxSize().padding(vertical = 2.dp))
                             Text("🎵 $musicName", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                 fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
@@ -2744,7 +2750,7 @@ fun Editor(speak: (String) -> Unit) {
                         Box(
                             Modifier.offset(x = (voiceStart / 1000f * DP_PER_SEC).dp)
                                 .width((voiceDur / 1000f * DP_PER_SEC).dp)
-                                .fillMaxHeight().padding(2.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF1565C0))
+                                .fillMaxHeight().padding(2.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF1565C0)).clickable { panel = "audio" }
                         ) {
                             Wave(voicePk, Color(0x99FFFFFF), Modifier.fillMaxSize().padding(vertical = 2.dp))
                             Text("🎙 आवाज़", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
@@ -2774,6 +2780,36 @@ fun Editor(speak: (String) -> Unit) {
             }
             Box(Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color(0xFFFFEB3B)))
         }
+        }
+
+        clips.getOrNull(sel)?.let { qc ->
+            val qoff = posMs - startIn(clips, sel)
+            ClipBar(
+                c = qc, number = sel + 1,
+                canSplit = true, hasLeft = sel > 0, hasRight = sel < clips.size - 1,
+                onSplit = {
+                    if (qoff > 500 && lenOf(qc) - qoff > 500) {
+                        val cut = qc.startMs + (qoff * qc.speed).toLong()
+                        val l = clips.toMutableList()
+                        l[sel] = qc.copy(endMs = cut)
+                        l.add(sel + 1, qc.copy(startMs = cut))
+                        clips = l
+                    } else status = "काटने के लिए पीली लाइन clip के बीच में रखो"
+                },
+                onDelete = {
+                    val l = clips.toMutableList(); l.removeAt(sel); clips = l
+                    if (l.isNotEmpty()) gotoClip(minOf(sel, l.lastIndex), l)
+                    status = "clip हटा दी"
+                },
+                onCopy = {
+                    val l = clips.toMutableList(); l.add(sel + 1, qc.copy()); clips = l
+                    gotoClip(sel + 1, l)
+                },
+                onChange = { nc -> clips = clips.toMutableList().also { it[sel] = nc } },
+                onLeft = { val l = clips.toMutableList(); l.add(sel - 1, l.removeAt(sel)); clips = l; gotoClip(sel - 1, l) },
+                onRight = { val l = clips.toMutableList(); l.add(sel + 1, l.removeAt(sel)); clips = l; gotoClip(sel + 1, l) },
+                onMore = { cat = "edit"; panel = "cut" }
+            )
         }
 
         // ======== बीच का हिस्सा: चुने हुए बटन का पैनल (यही स्क्रॉल होता है) ========
@@ -3401,6 +3437,7 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         Text("टिप: पहले आवाज़ रिकॉर्ड और साफ़ करो, फिर संगीत तैयार करो, ताकि ducking सही बैठे।", fontSize = 11.sp)
                     }
+                    "pip" -> Part { PipPanel(pip, ctx) { status = it } }
                     "chroma" -> Part {
                         Text("🟩 ग्रीन स्क्रीन हटाओ (Chroma key)", style = MaterialTheme.typography.titleSmall)
                         Text("हरे (या नीले) पर्दे के आगे रिकॉर्ड किए video का पर्दा हट जाता है और पीछे आपका 🌄 बैकग्राउंड दिखता है।", fontSize = 11.sp)
@@ -3706,6 +3743,7 @@ fun Editor(speak: (String) -> Unit) {
                         ToolBtn("🎨", "रंग", panel == "look") { pn("look") }
                         ToolBtn("🌄", "बैकग्राउंड", panel == "bg") { pn("bg") }
                         ToolBtn("🟩", "ग्रीन स्क्रीन", panel == "chroma") { pn("chroma") }
+                        ToolBtn("🪟", "PiP", panel == "pip") { pn("pip") }
                         ToolBtn("✨", "फेड", panel == "fx") { pn("fx") }
                         ToolBtn("📐", "साइज़", panel == "fmt") { pn("fmt") }
                     }
