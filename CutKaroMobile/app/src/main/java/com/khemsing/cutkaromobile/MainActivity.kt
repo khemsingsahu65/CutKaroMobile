@@ -1785,9 +1785,11 @@ fun Editor(speak: (String) -> Unit) {
     val scroll = rememberScrollState()
 
     val player = remember { ExoPlayer.Builder(ctx).build() }
+    var effUsed by remember { mutableStateOf(false) }
     LaunchedEffect(chromaOn, chromaKeySel, chromaSim, bgSel) {
         try {
-            player.setVideoEffects(if (chromaOn) listOf<Effect>(chromaEffect()) else listOf<Effect>())
+            if (chromaOn) { player.setVideoEffects(listOf<Effect>(chromaEffect())); effUsed = true }
+            else if (effUsed) { player.setVideoEffects(listOf<Effect>()); effUsed = false }
         } catch (e: Throwable) {
             status = "ग्रीन स्क्रीन preview नहीं चला: ${e.javaClass.simpleName}"
         }
