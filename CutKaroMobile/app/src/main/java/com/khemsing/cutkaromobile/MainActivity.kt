@@ -46,6 +46,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
@@ -79,6 +81,12 @@ import androidx.media3.effect.RgbAdjustment
 import androidx.media3.effect.RgbFilter
 import androidx.media3.effect.SpeedChangeEffect
 import androidx.media3.effect.ScaleAndRotateTransformation
+import androidx.media3.effect.BaseGlShaderProgram
+import androidx.media3.effect.GlEffect
+import androidx.media3.effect.GlShaderProgram
+import androidx.media3.common.util.GlProgram
+import androidx.media3.common.util.GlUtil
+import androidx.media3.common.VideoFrameProcessingException
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.effect.TextureOverlay
 import androidx.media3.exoplayer.ExoPlayer
@@ -1107,6 +1115,448 @@ fun readWavAny(f: File): Pcm? {
     return null
 }
 
+
+// ===================== भाषा (हिंदी / English) =====================
+var appEnglish by mutableStateOf(false)
+
+val enDict: List<Pair<String, String>> = listOf(
+    Pair("बनने के बाद video Movies/CutKaro में मिलेगा और आवाज़ आएगी।", "After export, the video will be in Movies/CutKaro."),
+    Pair("हो गया! Movies/CutKaro में सेव है", "Done! Saved in Movies/CutKaro"),
+    Pair("पीली लाइन को clip के बीच में रखो", "Put the yellow line inside the clip"),
+    Pair("फेड (काले में धीरे से आना-जाना)", "Fade (soft in/out of black)"),
+    Pair("पहले आवाज़ की रिकॉर्डिंग रोको", "Stop voice recording first"),
+    Pair("रंग / Look (Export में लगेगा)", "Color / Look (applies in Export)"),
+    Pair("चुने clip की आवाज़ चालू करो", "Unmute selected clip"),
+    Pair("चुप्पी हटाओ (Auto Jump-cut)", "Remove silence (Auto Jump-cut)"),
+    Pair("चुने clip की आवाज़ बंद करो", "Mute selected clip"),
+    Pair("क्लिप: आवाज़, ज़ूम, घुमाना", "Clip: volume, zoom, rotate"),
+    Pair("पहले 🎙 आवाज़ रिकॉर्ड करो", "First record a 🎙 voice"),
+    Pair("टुकड़े बचे, चुप्पी कट गई", "pieces left, silence cut"),
+    Pair("सबका स्टाइल एक साथ बदलो", "Change style of all"),
+    Pair("फेड-आउट (धीरे से खत्म)", "Fade-out (soft end)"),
+    Pair("हर लाइन कितनी देर दिखे", "How long each line shows"),
+    Pair("लाइव: बोलते-बोलते लिखो", "Live: type while speaking"),
+    Pair("टाइटल / कैप्शन की सूची", "Titles / captions list"),
+    Pair("जो बुलवाना है वो लिखो", "Type what to speak"),
+    Pair("पीली लाइन से शुरू करो", "Start from yellow line"),
+    Pair("कितनी लंबी चुप्पी कटे", "How long a silence to cut"),
+    Pair("फेड-इन (धीरे से शुरू)", "Fade-in (soft start)"),
+    Pair("अभी कोई संगीत नहीं है", "No music yet"),
+    Pair("संगीत तैयार हो रहा है", "Preparing music"),
+    Pair("आवाज़ साफ़ हो रही है", "Cleaning voice"),
+    Pair("किससे कैप्शन बनाएँ", "Captions from"),
+    Pair("पहले कोई clip चुनो", "Select a clip first"),
+    Pair("को सब्सक्राइब करें", "- Subscribe"),
+    Pair("आवाज़ नहीं बन पाई", "Could not make voice"),
+    Pair("परत (कौन ऊपर रहे)", "Layer (who stays on top)"),
+    Pair("आख़िर में फेड-आउट", "Fade-out at end"),
+    Pair("पहले वीडियो जोड़ो", "Add a video first"),
+    Pair("कोई टाइटल नहीं है", "No titles"),
+    Pair("सेव नहीं हो पाया", "Could not save"),
+    Pair("गूंज / Echo लगाओ", "Add Echo / Reverb"),
+    Pair("Export चल रहा है", "Exporting"),
+    Pair("पहले संगीत जोड़ो", "Add music first"),
+    Pair("बोलकर आवाज़ बनाओ", "Make voice by speaking"),
+    Pair("वीडियो के अंत तक", "Till end of video"),
+    Pair("साइज़ / फ़ॉर्मेट", "Size / Format"),
+    Pair("सेकंड से ज़्यादा", "sec or more"),
+    Pair("एक बटन में तैयार", "Ready in one tap"),
+    Pair("इस clip की आवाज़", "This clip's volume"),
+    Pair("शुरू में फेड-इन", "Fade-in at start"),
+    Pair("2-2 शब्द (तेज़)", "2-2 words (fast)"),
+    Pair("यहाँ टाइटल लिखो", "Type title here"),
+    Pair("आवाज़ बन रही है", "Making voice"),
+    Pair("संगीत तैयार करो", "Prepare music"),
+    Pair("सारे टाइटल हटाओ", "Remove all titles"),
+    Pair("आवाज़ बराबर करो", "Normalize volume"),
+    Pair("सब्सक्राइब करें", "Subscribe"),
+    Pair("भाषा / Language", "Language"),
+    Pair("गूंज लग रही है", "Applying echo"),
+    Pair("आवाज़ साफ़ करो", "Clean voice"),
+    Pair("सबटाइटल एक साथ", "Bulk subtitles"),
+    Pair("ऑडियो स्टूडियो", "Audio Studio"),
+    Pair("क्या जोड़ना है", "What to add"),
+    Pair("कितनी देर दिखे", "How long shown"),
+    Pair("इमोजी / स्टिकर", "Emoji / Sticker"),
+    Pair("वीडियो के नीचे", "under video"),
+    Pair("संगीत की आवाज़", "Music volume"),
+    Pair("आवाज़ की तेज़ी", "Voice volume"),
+    Pair("चुना हुआ clip", "Selected clip"),
+    Pair("वीडियो का नाम", "Video name"),
+    Pair("सारे clips से", "From all clips"),
+    Pair("संगीत / आवाज़", "Music / Voice"),
+    Pair("साउंड इफ़ेक्ट", "Sound effects"),
+    Pair("उलटा (mirror)", "Mirror"),
+    Pair("पूरे video पर", "Whole video"),
+    Pair("वीडियो के ऊपर", "over video"),
+    Pair("आवाज़ जुड़ गई", "Voice added"),
+    Pair("बोलने की गति", "Speaking speed"),
+    Pair("बड़ी हेडलाइन", "Big headline"),
+    Pair("वीडियो जोड़ो", "Add video"),
+    Pair("ब्लैक-व्हाइट", "Black & white"),
+    Pair("रिकॉर्ड शुरू", "Start recording"),
+    Pair("चुनी clip से", "From selected clip"),
+    Pair("गूंज वापस लो", "Undo echo"),
+    Pair("रिकॉर्ड रोको", "Stop recording"),
+    Pair("संगीत सुधारो", "Improve music"),
+    Pair("पीछे का हटाओ", "Trim end"),
+    Pair("चुप्पी हटाओ", "Remove silence"),
+    Pair("कॉन्ट्रास्ट", "Contrast"),
+    Pair("संगीत/आवाज़", "Music/Voice"),
+    Pair("Auto कैप्शन", "Auto Caption"),
+    Pair("चैनल का नाम", "Channel name"),
+    Pair("कैप्शन बनाओ", "Make captions"),
+    Pair("समय से लगाओ", "Place by time"),
+    Pair("टाइटल जोड़ो", "Add title"),
+    Pair("फोटो / लोगो", "Photo / Logo"),
+    Pair("संगीत जोड़ो", "Add music"),
+    Pair("आगे का हटाओ", "Trim start"),
+    Pair("सुन रहा हूँ", "Listening"),
+    Pair("वीडियो बनाओ", "Make video"),
+    Pair("पतली आवाज़", "Thin voice"),
+    Pair("हल्की गूंज", "Light echo"),
+    Pair("आवाज़/ज़ूम", "Volume/Zoom"),
+    Pair("सारा video", "Whole video"),
+    Pair("इमोजी बड़ा", "Big emoji"),
+    Pair("कैसे दिखें", "How to show"),
+    Pair("भारी आवाज़", "Deep voice"),
+    Pair("उलटा: चालू", "Mirror: ON"),
+    Pair("बोलना शुरू", "Start speaking"),
+    Pair("आवाज़ चालू", "Unmute"),
+    Pair("मेरी आवाज़", "My voice"),
+    Pair("अपनी आवाज़", "Your voice"),
+    Pair("आवाज़ बदलो", "Change voice"),
+    Pair("यहाँ जोड़ो", "Add here"),
+    Pair("बैकग्राउंड", "Background"),
+    Pair("बहुत तेज़", "Very fast"),
+    Pair("गहरी गूंज", "Deep echo"),
+    Pair("यहाँ लिखो", "Write here"),
+    Pair("फोटो/लोगो", "Photo/Logo"),
+    Pair("बहुत पतली", "Very thin"),
+    Pair("लोअर थर्ड", "Lower third"),
+    Pair("लिखो→बोलो", "Text→Voice"),
+    Pair("बहुत भारी", "Very deep"),
+    Pair("पूरी लाइन", "Full line"),
+    Pair("▲ ऊपर लाओ", "▲ Bring up"),
+    Pair("बाएँ-दाएँ", "Left-Right"),
+    Pair("दो टुकड़े", "Split"),
+    Pair("पीछे भेजो", "Send back"),
+    Pair("आवाज़ बंद", "Mute"),
+    Pair("वॉटरमार्क", "Watermark"),
+    Pair("प्रोसेस्ड", "processed"),
+    Pair("बन रहा है", "processing"),
+    Pair("चल रहा है", "running"),
+    Pair("कई लाइनें", "many lines"),
+    Pair("लाइक करें", "Like"),
+    Pair("पीली लाइन", "yellow line"),
+    Pair("ऊपर-नीचे", "Up-Down"),
+    Pair("स्टूडियो", "Studio"),
+    Pair("साउंड FX", "Sound FX"),
+    Pair("गर्म रंग", "Warm"),
+    Pair("आगे भेजो", "Send forward"),
+    Pair("4-4 शब्द", "4-4 words"),
+    Pair("तैयार है", "is ready"),
+    Pair("जुड़ गया", "added"),
+    Pair("चुना हुआ", "Selected"),
+    Pair("चुनी हुई", "Selected"),
+    Pair("प्रीसेट", "Preset"),
+    Pair("टेक्स्ट", "Text"),
+    Pair("इफ़ेक्ट", "Effects"),
+    Pair("आउटलाइन", "Outline"),
+    Pair("सामान्य", "Normal"),
+    Pair("सबटाइटल", "Subtitle"),
+    Pair("बीच में", "Middle"),
+    Pair("संगीत ✓", "music ✓"),
+    Pair("चमकीला", "Bright"),
+    Pair("ठीक है", "OK"),
+    Pair("सुनहरा", "Golden"),
+    Pair("स्टाइल", "Style"),
+    Pair("चिपमंक", "Chipmunk"),
+    Pair("थंबनेल", "Thumbnail"),
+    Pair("साफ़ ✅", "cleaned ✅"),
+    Pair("संगीत:", "Music:"),
+    Pair("गड़बड़", "Error"),
+    Pair("साइज़:", "Size:"),
+    Pair("कैप्शन", "Caption"),
+    Pair("वीडियो", "Video"),
+    Pair("सेटिंग", "Settings"),
+    Pair("स्पीड", "Speed"),
+    Pair("साइज़", "Size"),
+    Pair("ओवरले", "Overlay"),
+    Pair("व्हूश", "Whoosh"),
+    Pair("ऑडियो", "Audio"),
+    Pair("क्लिक", "Click"),
+    Pair("सफ़ेद", "White"),
+    Pair("टाइटल", "Title"),
+    Pair("जोड़ो", "Add"),
+    Pair("हिंदी", "Hindi"),
+    Pair("सेकंड", "sec"),
+    Pair("आवाज़", "Voice"),
+    Pair("चौकोर", "Square"),
+    Pair("घुमाओ", "Rotate"),
+    Pair("सेकंड", "sec"),
+    Pair("टाइटल", "Title"),
+    Pair("संगीत", "Music"),
+    Pair("पीला", "Yellow"),
+    Pair("रद्द", "Cancel"),
+    Pair("डिंग", "Ding"),
+    Pair("कटाई", "Cut"),
+    Pair("भाषा", "Language"),
+    Pair("धीमी", "Slow"),
+    Pair("एडिट", "Edit"),
+    Pair("लगाओ", "Apply"),
+    Pair("सूची", "List"),
+    Pair("नीचे", "Bottom"),
+    Pair("तेज़", "Fast"),
+    Pair("शुरू", "Start"),
+    Pair("हटाओ", "Remove"),
+    Pair("रोको", "Stop"),
+    Pair("कॉपी", "Copy"),
+    Pair("रुको", "Wait"),
+    Pair("शब्द", "words"),
+    Pair("कमरा", "Room"),
+    Pair("उलटा", "Mirror"),
+    Pair("बनाओ", "Make"),
+    Pair("गूंज", "Echo"),
+    Pair("मॉडल", "model"),
+    Pair("फोटो", "Photo"),
+    Pair("रंग:", "Color:"),
+    Pair("लाल", "Red"),
+    Pair("फेड", "Fade"),
+    Pair("बूम", "Boom"),
+    Pair("बंद", "Off"),
+    Pair("मूल", "Original"),
+    Pair("पॉप", "Pop"),
+    Pair("जगह", "Position"),
+    Pair("अंत", "End"),
+    Pair("रंग", "Color"),
+    Pair("ऊपर", "Top"),
+    Pair("परत", "Layer"),
+    Pair("अभी", "now")
+)
+
+fun tr(s: String): String {
+    if (!appEnglish) return s
+    var o = s
+    for ((a, b) in enDict) if (o.contains(a)) o = o.replace(a, b)
+    return o
+}
+
+/** हर Text यहीं से गुज़रता है — English चालू हो तो अपने आप अनुवाद */
+@Composable
+fun Text(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    fontSize: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified,
+    fontStyle: androidx.compose.ui.text.font.FontStyle? = null,
+    fontWeight: androidx.compose.ui.text.font.FontWeight? = null,
+    fontFamily: androidx.compose.ui.text.font.FontFamily? = null,
+    letterSpacing: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified,
+    textDecoration: androidx.compose.ui.text.style.TextDecoration? = null,
+    textAlign: androidx.compose.ui.text.style.TextAlign? = null,
+    lineHeight: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified,
+    overflow: androidx.compose.ui.text.style.TextOverflow = androidx.compose.ui.text.style.TextOverflow.Clip,
+    softWrap: Boolean = true,
+    maxLines: Int = Int.MAX_VALUE,
+    minLines: Int = 1,
+    onTextLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = {},
+    style: androidx.compose.ui.text.TextStyle = androidx.compose.material3.LocalTextStyle.current
+) {
+    androidx.compose.material3.Text(
+        tr(text), modifier, color, fontSize, fontStyle, fontWeight, fontFamily, letterSpacing,
+        textDecoration, textAlign, lineHeight, overflow, softWrap, maxLines, minLines, onTextLayout, style
+    )
+}
+
+// ===================== बैकग्राउंड =====================
+class BgPreset(val name: String, val c1: Int, val c2: Int)
+val bgPresets = listOf(
+    BgPreset("काला", 0xFF000000.toInt(), 0xFF000000.toInt()),
+    BgPreset("सफ़ेद", 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt()),
+    BgPreset("हरा", 0xFF00B140.toInt(), 0xFF00B140.toInt()),
+    BgPreset("नीला", 0xFF1565C0.toInt(), 0xFF1565C0.toInt()),
+    BgPreset("लाल", 0xFFC62828.toInt(), 0xFFC62828.toInt()),
+    BgPreset("पीला", 0xFFFDD835.toInt(), 0xFFFDD835.toInt()),
+    BgPreset("भगवा", 0xFFFF6F00.toInt(), 0xFFFF6F00.toInt()),
+    BgPreset("ग्रे", 0xFF455A64.toInt(), 0xFF455A64.toInt()),
+    BgPreset("सूर्यास्त", 0xFFFF5F6D.toInt(), 0xFFFFC371.toInt()),
+    BgPreset("समुद्र", 0xFF2193B0.toInt(), 0xFF6DD5ED.toInt()),
+    BgPreset("जामुनी", 0xFF8E2DE2.toInt(), 0xFF4A00E0.toInt()),
+    BgPreset("नियॉन", 0xFFFF00CC.toInt(), 0xFF333399.toInt()),
+    BgPreset("रात", 0xFF0F2027.toInt(), 0xFF2C5364.toInt()),
+    BgPreset("जंगल", 0xFF134E5E.toInt(), 0xFF71B280.toInt()),
+    BgPreset("सोना", 0xFFF7971E.toInt(), 0xFFFFD200.toInt()),
+    BgPreset("गुलाबी", 0xFFEE9CA7.toInt(), 0xFFFFDDE1.toInt())
+)
+val resOpts = listOf("मूल (जैसा है)", "480p", "720p HD", "1080p Full HD", "1440p 2K", "2160p 4K")
+val resVals = listOf(0, 480, 720, 1080, 1440, 2160)
+
+/** video की जगह (hole) frame के अंदर: [l,t,r,b] */
+fun holeRect(w: Float, h: Float, srcAspect: Float, fitMode: Boolean, z: Float): FloatArray {
+    var fw = w
+    var fh = h
+    if (fitMode) {
+        val ao = w / h
+        if (srcAspect > ao) { fw = w; fh = w / srcAspect } else { fh = h; fw = h * srcAspect }
+    }
+    val k = minOf(z, 1f)
+    val hw = fw * k
+    val hh = fh * k
+    return floatArrayOf((w - hw) / 2f, (h - hh) / 2f, (w + hw) / 2f, (h + hh) / 2f)
+}
+
+/** video के पीछे का background: video वाली जगह खाली (पारदर्शी), बाक़ी हिस्से में रंग/फोटो */
+class BgOverlay(
+    private val c1: Int, private val c2: Int, private val img: Bitmap?,
+    private val srcAspect: Float, private val fitMode: Boolean,
+    private val ranges: List<Triple<Long, Long, Float>>
+) : BitmapOverlay() {
+    private var w = 1280
+    private var h = 720
+    private var lastZ = -1f
+    private var lastBmp: Bitmap? = null
+
+    override fun configure(videoSize: Size) {
+        w = videoSize.width.coerceAtLeast(2)
+        h = videoSize.height.coerceAtLeast(2)
+        lastZ = -1f
+        lastBmp = null
+    }
+
+    override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        val ms = presentationTimeUs / 1000
+        val z = ranges.firstOrNull { ms >= it.first && ms < it.second }?.third ?: 1f
+        val zk = minOf(z, 1f)
+        val old = lastBmp
+        if (old != null && zk == lastZ) return old
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val pt = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        if (img != null) {
+            val ia = img.width.toFloat() / img.height
+            val fa = w.toFloat() / h
+            val src = if (ia > fa) {
+                val nw = (img.height * fa).toInt()
+                android.graphics.Rect((img.width - nw) / 2, 0, (img.width + nw) / 2, img.height)
+            } else {
+                val nh = (img.width / fa).toInt()
+                android.graphics.Rect(0, (img.height - nh) / 2, img.width, (img.height + nh) / 2)
+            }
+            cv.drawBitmap(img, src, android.graphics.Rect(0, 0, w, h), pt)
+        } else {
+            if (c1 != c2) pt.shader = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(), c1, c2, android.graphics.Shader.TileMode.CLAMP)
+            else pt.color = c1
+            cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), pt)
+        }
+        val hr = holeRect(w.toFloat(), h.toFloat(), srcAspect, fitMode, zk)
+        val clr = Paint()
+        clr.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+        cv.drawRect(hr[0], hr[1], hr[2], hr[3], clr)
+        lastZ = zk
+        lastBmp = bmp
+        return bmp
+    }
+}
+
+/** video की छोटी side (px) और portrait है या नहीं */
+fun videoSide(ctx: Context, uri: Uri): Pair<Int, Boolean> = try {
+    val r = MediaMetadataRetriever()
+    r.setDataSource(ctx, uri)
+    var w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toInt() ?: 0
+    var h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toInt() ?: 0
+    val rot = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+    r.release()
+    if (rot == 90 || rot == 270) { val t = w; w = h; h = t }
+    Pair(minOf(w, h), h > w)
+} catch (e: Exception) { Pair(0, false) }
+
+// ===================== ग्रीन स्क्रीन (Chroma key) =====================
+private const val CHROMA_VS = """
+attribute vec4 aFramePosition;
+varying vec2 vTexSamplingCoord;
+void main() {
+  gl_Position = aFramePosition;
+  vTexSamplingCoord = aFramePosition.xy * 0.5 + 0.5;
+}
+"""
+
+private const val CHROMA_FS = """
+precision mediump float;
+uniform sampler2D uTexSampler;
+varying vec2 vTexSamplingCoord;
+uniform vec3 uKey;
+uniform float uSim;
+uniform float uSmooth;
+uniform vec3 uBgTop;
+uniform vec3 uBgBot;
+vec2 cbcr(vec3 c) {
+  return vec2(-0.169 * c.r - 0.331 * c.g + 0.5 * c.b, 0.5 * c.r - 0.419 * c.g - 0.081 * c.b);
+}
+void main() {
+  vec4 c = texture2D(uTexSampler, vTexSamplingCoord);
+  float d = distance(cbcr(c.rgb), cbcr(uKey));
+  float a = smoothstep(uSim, uSim + uSmooth, d);
+  vec3 col = c.rgb;
+  if (uKey.g > uKey.b) { col.g = min(col.g, max(col.r, col.b) + 0.02); }
+  else { col.b = min(col.b, max(col.r, col.g) + 0.02); }
+  vec3 bg = mix(uBgBot, uBgTop, vTexSamplingCoord.y);
+  gl_FragColor = vec4(mix(bg, col, a), 1.0);
+}
+"""
+
+@androidx.annotation.OptIn(UnstableApi::class)
+class ChromaKeyEffect(
+    private val key: FloatArray, private val sim: Float, private val smooth: Float,
+    private val top: FloatArray, private val bot: FloatArray
+) : GlEffect {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram =
+        ChromaShader(useHdr, key, sim, smooth, top, bot)
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+class ChromaShader(
+    useHdr: Boolean, private val key: FloatArray, private val sim: Float, private val smooth: Float,
+    private val top: FloatArray, private val bot: FloatArray
+) : BaseGlShaderProgram(useHdr, 1) {
+    private val prog: GlProgram = try {
+        GlProgram(CHROMA_VS, CHROMA_FS)
+    } catch (e: Exception) {
+        throw VideoFrameProcessingException(e)
+    }
+
+    init {
+        try {
+            prog.setBufferAttribute("aFramePosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
+        } catch (e: Exception) {
+            throw VideoFrameProcessingException(e)
+        }
+    }
+
+    override fun configure(inputWidth: Int, inputHeight: Int): Size = Size(inputWidth, inputHeight)
+
+    override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
+        try {
+            prog.use()
+            prog.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
+            prog.setFloatsUniform("uKey", key)
+            prog.setFloatUniform("uSim", sim)
+            prog.setFloatUniform("uSmooth", smooth)
+            prog.setFloatsUniform("uBgTop", top)
+            prog.setFloatsUniform("uBgBot", bot)
+            prog.bindAttributesAndUniforms()
+            android.opengl.GLES20.glDrawArrays(android.opengl.GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        } catch (e: Exception) {
+            throw VideoFrameProcessingException(e)
+        }
+    }
+
+    override fun release() {
+        super.release()
+        try { prog.delete() } catch (_: Exception) {}
+    }
+}
+
 class Saved(
     val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>, val music: Uri?, val musicName: String,
     val vol: Float, val fmt: Int, val look: Int
@@ -1299,6 +1749,25 @@ fun Editor(speak: (String) -> Unit) {
     var ttsAddTitle by remember { mutableStateOf(true) }
     var ttsOk by remember { mutableStateOf(false) }
     val tts = remember { android.speech.tts.TextToSpeech(ctx) { st -> ttsOk = (st == android.speech.tts.TextToSpeech.SUCCESS) } }
+    val prefs = remember { ctx.getSharedPreferences("cutkaro_prefs", Context.MODE_PRIVATE).also { appEnglish = it.getBoolean("en", false) } }
+    var expRes by remember { mutableIntStateOf(prefs.getInt("expRes", 0)) }
+    var bgSel by remember { mutableIntStateOf(0) }
+    var bgFit by remember { mutableStateOf(true) }
+    var bgImg by remember { mutableStateOf<Bitmap?>(null) }
+    var chromaOn by remember { mutableStateOf(false) }
+    var chromaKeySel by remember { mutableIntStateOf(0) }
+    var chromaSim by remember { mutableFloatStateOf(0.28f) }
+    fun chromaEffect(): ChromaKeyEffect {
+        val k = if (chromaKeySel == 0) floatArrayOf(0.05f, 0.75f, 0.25f) else floatArrayOf(0.05f, 0.25f, 0.85f)
+        val pr = if (bgSel > 0) bgPresets[bgSel - 1] else null
+        fun rgb(c: Int) = floatArrayOf(((c shr 16) and 255) / 255f, ((c shr 8) and 255) / 255f, (c and 255) / 255f)
+        val top = if (pr != null) rgb(pr.c2) else floatArrayOf(0f, 0f, 0f)
+        val bot = if (pr != null) rgb(pr.c1) else floatArrayOf(0f, 0f, 0f)
+        return ChromaKeyEffect(k, chromaSim, 0.12f, top, bot)
+    }
+    var smoothOn by remember { mutableStateOf(prefs.getBoolean("smooth", true)) }
+    val proxies = remember { mutableStateMapOf<String, Uri>() }
+    val proxyTried = remember { mutableSetOf<String>() }
     var voiceBackup by remember { mutableStateOf<File?>(null) }
     var voicePk by remember { mutableStateOf<FloatArray?>(null) }
     var recStartMs by remember { mutableStateOf(0L) }
@@ -1310,6 +1779,13 @@ fun Editor(speak: (String) -> Unit) {
     val scroll = rememberScrollState()
 
     val player = remember { ExoPlayer.Builder(ctx).build() }
+    LaunchedEffect(chromaOn, chromaKeySel, chromaSim, bgSel) {
+        try {
+            player.setVideoEffects(if (chromaOn) listOf<Effect>(chromaEffect()) else listOf<Effect>())
+        } catch (e: Throwable) {
+            status = "ग्रीन स्क्रीन preview नहीं चला: ${e.javaClass.simpleName}"
+        }
+    }
     val musicPlayer = remember { ExoPlayer.Builder(ctx).build() }
     val voicePlayer = remember { ExoPlayer.Builder(ctx).build() }
     val sfxPlayer = remember { ExoPlayer.Builder(ctx).build() }
@@ -1372,14 +1848,23 @@ fun Editor(speak: (String) -> Unit) {
             picSel = pics.size - 1
         }
     }
+    val bgPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) {
+            keepAccess(ctx, u)
+            scope.launch {
+                val b = withContext(Dispatchers.Default) { decodeBitmap(ctx, u, 1080) }
+                if (b != null) { bgImg = b; bgSel = -1 } else status = "फोटो खुली नहीं"
+            }
+        }
+    }
     val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) { keepAccess(ctx, u); music = u; musicName = nameOf(ctx, u); musicOrig = u; musicPk = null }
     }
 
-    LaunchedEffect(clips) {
+    LaunchedEffect(clips, proxies.size) {
         delay(250)
         val items = clips.map { c ->
-            MediaItem.Builder().setUri(c.uri).setClippingConfiguration(
+            MediaItem.Builder().setUri(proxies[c.uri.toString()] ?: c.uri).setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder()
                     .setStartPositionMs(c.startMs).setEndPositionMs(c.endMs).build()
             ).build()
@@ -1390,6 +1875,42 @@ fun Editor(speak: (String) -> Unit) {
             player.setMediaItems(items)
             player.prepare()
             seekGlobal(pos)
+        }
+    }
+    // बड़े (1080p / 2K / 4K) video का हल्का 720p copy बनाओ ताकि preview और edit स्मूथ चले। Export असली video से ही होगा।
+    LaunchedEffect(clips.map { it.uri.toString() }, smoothOn) {
+        if (!smoothOn) return@LaunchedEffect
+        for (c in clips) {
+            val key = c.uri.toString()
+            if (proxies.containsKey(key) || proxyTried.contains(key)) continue
+            proxyTried.add(key)
+            val (side, portrait) = withContext(Dispatchers.IO) { videoSide(ctx, c.uri) }
+            if (side <= 740) continue
+            val outF = File(ctx.cacheDir, "proxy_${key.hashCode()}_${c.durMs}.mp4")
+            if (outF.exists() && outF.length() > 10000) { proxies[key] = Uri.fromFile(outF); continue }
+            status = "⚡ बड़ा video (${side}p) मिला — स्मूद edit के लिए हल्का copy बन रहा है… (Export असली quality में ही होगा)"
+            val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
+            val tmp = File(ctx.cacheDir, "proxy_tmp.mp4").also { it.delete() }
+            val trf = Transformer.Builder(ctx).addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) { done.complete(true) }
+                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) { done.complete(false) }
+            }).build()
+            try {
+                val ei = EditedMediaItem.Builder(MediaItem.fromUri(c.uri))
+                    .setRemoveAudio(false)
+                    .setEffects(Effects(listOf<AudioProcessor>(), listOf<Effect>(Presentation.createForHeight(if (portrait) 1280 else 720)))).build()
+                trf.start(ei, tmp.absolutePath)
+                val ok = done.await()
+                if (ok && tmp.exists() && tmp.length() > 10000) {
+                    tmp.renameTo(outF)
+                    proxies[key] = Uri.fromFile(outF)
+                    status = "✅ स्मूद copy तैयार — अब edit तेज़ चलेगा"
+                } else status = "स्मूद copy नहीं बन पाई, असली video से ही चलेगा"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                trf.cancel(); throw e
+            } catch (e: Throwable) {
+                status = "स्मूद copy नहीं बन पाई: ${e.javaClass.simpleName}"
+            }
         }
     }
     LaunchedEffect(clips.firstOrNull()?.uri) {
@@ -1684,6 +2205,7 @@ fun Editor(speak: (String) -> Unit) {
                     ).setRemoveAudio(c.mute).apply {
                         val ap = mutableListOf<AudioProcessor>()
                         val vf = mutableListOf<Effect>()
+                        if (chromaOn) vf.add(chromaEffect())
                         if (c.speed != 1f) {
                             val sn = SonicAudioProcessor()
                             sn.setSpeed(c.speed)
@@ -1738,10 +2260,16 @@ fun Editor(speak: (String) -> Unit) {
                     seqs.add(EditedMediaItemSequence.Builder().addItem(si).build())
                 }
                 val vfx = mutableListOf<Effect>()
+                val lay = if (bgSel != 0 && bgFit) Presentation.LAYOUT_SCALE_TO_FIT else Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
                 when (fmtSel) {
-                    1 -> vfx.add(Presentation.createForAspectRatio(16f / 9f, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
-                    2 -> vfx.add(Presentation.createForAspectRatio(9f / 16f, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
-                    3 -> vfx.add(Presentation.createForAspectRatio(1f, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
+                    1 -> vfx.add(Presentation.createForAspectRatio(16f / 9f, lay))
+                    2 -> vfx.add(Presentation.createForAspectRatio(9f / 16f, lay))
+                    3 -> vfx.add(Presentation.createForAspectRatio(1f, lay))
+                }
+                if (expRes > 0) {
+                    val portrait = fmtSel == 2 || (fmtSel == 0 && srcAspect < 1f)
+                    val hh = if (portrait) (expRes * 16 / 9) else expRes
+                    vfx.add(Presentation.createForHeight(hh - (hh % 2)))
                 }
                 when (lookSel) {
                     1 -> vfx.add(Brightness(0.12f))
@@ -1750,6 +2278,13 @@ fun Editor(speak: (String) -> Unit) {
                     4 -> vfx.add(RgbFilter.createGrayscaleFilter())
                 }
                 val ovs = mutableListOf<TextureOverlay>()
+                if (bgSel != 0) {
+                    val rg = mutableListOf<Triple<Long, Long, Float>>()
+                    var acc = 0L
+                    for (c in clips) { val l = lenOf(c); rg.add(Triple(acc, acc + l, c.zoom)); acc += l }
+                    val pr = if (bgSel > 0) bgPresets[bgSel - 1] else null
+                    ovs.add(BgOverlay(pr?.c1 ?: 0, pr?.c2 ?: 0, if (bgSel < 0) bgImg else null, srcAspect, fmtSel == 0 || bgFit, rg))
+                }
                 if (titles.isNotEmpty() || imgs.isNotEmpty()) ovs.add(FrameOverlay(titles, imgs))
                 if (fadeInSel > 0 || fadeOutSel > 0) ovs.add(FadeOverlay(totalMs, fadeMs[fadeInSel], fadeMs[fadeOutSel]))
                 if (ovs.isNotEmpty()) vfx.add(OverlayEffect(ImmutableList.copyOf(ovs)))
@@ -1900,6 +2435,7 @@ fun Editor(speak: (String) -> Unit) {
             Image(painterResource(R.drawable.ic_logo), null, Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)))
             Spacer(Modifier.width(8.dp))
             Text("CutKaro", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { panel = if (panel == "set") "" else "set"; cat = "" }) { Text("⚙", fontSize = 22.sp) }
             TextButton(
                 onClick = {
                     if (hist.size > 1) {
@@ -1941,7 +2477,7 @@ fun Editor(speak: (String) -> Unit) {
                         PlayerView(it).apply { this.player = player; useController = false }
                     },
                     update = {
-                        it.resizeMode = if (fmtSel == 0) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        it.resizeMode = if (fmtSel == 0 || (bgSel != 0 && bgFit)) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     },
                     modifier = Modifier.fillMaxSize().graphicsLayer {
                         val z = clips.getOrNull(sel)?.zoom ?: 1f
@@ -1950,6 +2486,31 @@ fun Editor(speak: (String) -> Unit) {
                         rotationZ = -(clips.getOrNull(sel)?.rot ?: 0).toFloat()
                     }
                 )
+                if (bgSel != 0) {
+                    val bgp = if (bgSel > 0) bgPresets[bgSel - 1] else null
+                    val bgi = bgImg?.asImageBitmap()
+                    val zz = clips.getOrNull(sel)?.zoom ?: 1f
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                        val hr = holeRect(size.width, size.height, srcAspect, fmtSel == 0 || bgFit, zz)
+                        clipRect(hr[0], hr[1], hr[2], hr[3], ClipOp.Difference) {
+                            if (bgp != null) {
+                                if (bgp.c1 != bgp.c2) drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(bgp.c1), Color(bgp.c2))))
+                                else drawRect(Color(bgp.c1))
+                            } else if (bgi != null) {
+                                val ia = bgi.width.toFloat() / bgi.height
+                                val fa = size.width / size.height
+                                val sw: Int; val sh: Int
+                                if (ia > fa) { sh = bgi.height; sw = (bgi.height * fa).toInt() } else { sw = bgi.width; sh = (bgi.width / fa).toInt() }
+                                drawImage(
+                                    bgi,
+                                    srcOffset = androidx.compose.ui.unit.IntOffset((bgi.width - sw) / 2, (bgi.height - sh) / 2),
+                                    srcSize = androidx.compose.ui.unit.IntSize(sw, sh),
+                                    dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())
+                                )
+                            }
+                        }
+                    }
+                }
                 // फोटो / लोगो
                 val bwPx = with(density) { bw.toPx() }
                 val bhPx = with(density) { bh.toPx() }
@@ -2830,6 +3391,75 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         Text("टिप: पहले आवाज़ रिकॉर्ड और साफ़ करो, फिर संगीत तैयार करो, ताकि ducking सही बैठे।", fontSize = 11.sp)
                     }
+                    "chroma" -> {
+                        Text("🟩 ग्रीन स्क्रीन हटाओ (Chroma key)", style = MaterialTheme.typography.titleSmall)
+                        Text("हरे (या नीले) पर्दे के आगे रिकॉर्ड किए video का पर्दा हट जाता है और पीछे आपका 🌄 बैकग्राउंड दिखता है।", fontSize = 11.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(checked = chromaOn, onCheckedChange = { chromaOn = it })
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (chromaOn) "ग्रीन स्क्रीन चालू (सारे clips पर)" else "ग्रीन स्क्रीन बंद", fontSize = 13.sp)
+                        }
+                        Text("पर्दे का रंग", fontSize = 12.sp)
+                        ChipRow(listOf("हरा", "नीला"), chromaKeySel) { chromaKeySel = it }
+                        Text("कितना हटाना है: ${(chromaSim * 100).toInt()}%  (पर्दा बचे तो बढ़ाओ, आदमी कटे तो घटाओ)", fontSize = 12.sp)
+                        Slider(value = chromaSim, onValueChange = { chromaSim = it }, valueRange = 0.08f..0.6f)
+                        Text("पीछे का दृश्य: 🌄 बैकग्राउंड में रंग या gradient चुनो। न चुनो तो काला दिखेगा। फोटो वाला background इसमें अभी नहीं चलता, सिर्फ़ रंग और gradient चलते हैं।", fontSize = 11.sp)
+                        Text("टिप: पर्दा सीधा और एक जैसी रोशनी वाला हो, कपड़े पर हरा रंग न हो। Export में भी यही लगता है।", fontSize = 11.sp)
+                    }
+                    "bg" -> {
+                        Text("🌄 बैकग्राउंड (video के पीछे)", style = MaterialTheme.typography.titleSmall)
+                        Text("video छोटा करो (ज़ूम 1x से कम) या नीचे वाला switch चालू करो, तब किनारों पर यह background दिखेगा। Green screen हटाने के बाद पीछे का दृश्य भी यही बनेगा।", fontSize = 11.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF2A2A40))
+                                    .border(if (bgSel == 0) 3.dp else 1.dp, if (bgSel == 0) Color(0xFFFFEB3B) else Color.Gray, RoundedCornerShape(10.dp))
+                                    .clickable { bgSel = 0 }, contentAlignment = Alignment.Center
+                            ) { Text("✕", fontSize = 16.sp) }
+                            bgPresets.forEachIndexed { i, b ->
+                                val br = if (b.c1 != b.c2) androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(b.c1), Color(b.c2)))
+                                         else androidx.compose.ui.graphics.SolidColor(Color(b.c1))
+                                Box(
+                                    Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(br)
+                                        .border(if (bgSel == i + 1) 3.dp else 1.dp, if (bgSel == i + 1) Color(0xFFFFEB3B) else Color.Gray, RoundedCornerShape(10.dp))
+                                        .clickable { bgSel = i + 1 }
+                                )
+                            }
+                        }
+                        Text(if (bgSel == 0) "कोई background नहीं (काला दिखेगा)" else if (bgSel > 0) "चुना: ${bgPresets[bgSel - 1].name}" else "चुना: आपकी फोटो", fontSize = 12.sp)
+                        Spacer(Modifier.height(4.dp))
+                        OutlinedButton(onClick = { bgPicker.launch(arrayOf("image/*")) }) { Text("🖼 अपनी फोटो को background बनाओ") }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(checked = bgFit, onCheckedChange = { bgFit = it })
+                            Spacer(Modifier.width(8.dp))
+                            Text("पूरा video दिखाओ, कटे नहीं (बाक़ी जगह background)", fontSize = 12.sp)
+                        }
+                        Text("यह 📐 साइज़ में 9:16 / 16:9 / 1:1 चुनने पर काम आता है। चालू हो तो video कटता नहीं, ऊपर-नीचे background भरता है। Export में भी लगेगा।", fontSize = 11.sp)
+                    }
+                    "set" -> {
+                        Text("⚙ सेटिंग", style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(4.dp))
+                        Text("भाषा / Language", fontSize = 13.sp)
+                        ChipRow(listOf("हिंदी", "English"), if (appEnglish) 1 else 0) {
+                            appEnglish = (it == 1)
+                            prefs.edit().putBoolean("en", appEnglish).apply()
+                        }
+                        Text("English में ज़्यादातर बटन और नाम बदलते हैं। लंबे समझाने वाले वाक्य हिंदी में रहेंगे। / English changes most buttons and labels.", fontSize = 11.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Export की quality (resolution)", fontSize = 13.sp)
+                        ChipRow(resOpts, resVals.indexOf(expRes).coerceAtLeast(0)) {
+                            expRes = resVals[it]
+                            prefs.edit().putInt("expRes", expRes).apply()
+                        }
+                        Text("कमज़ोर फ़ोन (कम RAM) पर 4K या 2K चुनोगे तो export अटक सकता है या app बंद हो सकता है। ऐसे में 720p या 1080p चुनो। \"मूल\" में video जिस size का है उसी में बनेगा। छोटे video को बड़ा करने से quality नहीं बढ़ती, सिर्फ़ file बड़ी होती है।", fontSize = 11.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(checked = smoothOn, onCheckedChange = { smoothOn = it; prefs.edit().putBoolean("smooth", it).apply() })
+                            Spacer(Modifier.width(8.dp))
+                            Text("⚡ बड़े video स्मूद चलाओ (Smooth mode)", fontSize = 13.sp)
+                        }
+                        Text("1080p, 2K, 4K video जोड़ते ही ऐप पीछे अपने आप हल्का 720p copy बना लेता है और edit उसी पर चलता है, इसलिए फ़ोन अटकता नहीं। Export हमेशा असली बड़ी quality से बनता है। copy बनने में कुछ समय लगता है, तब तक असली video चलेगा।", fontSize = 11.sp)
+                    }
                     "tts" -> {
                         Text("🗣 लिखो → आवाज़ बनाओ (Text to Speech)", style = MaterialTheme.typography.titleSmall)
                         Text("टेक्स्ट लिखो, ऐप खुद बोलकर आवाज़ बना देगा। बिना माइक के voice-over। पीली लाइन जहाँ है वहीं से आवाज़ शुरू होगी।", fontSize = 11.sp)
@@ -3064,6 +3694,8 @@ fun Editor(speak: (String) -> Unit) {
                     }
                     "fx" -> {
                         ToolBtn("🎨", "रंग", panel == "look") { pn("look") }
+                        ToolBtn("🌄", "बैकग्राउंड", panel == "bg") { pn("bg") }
+                        ToolBtn("🟩", "ग्रीन स्क्रीन", panel == "chroma") { pn("chroma") }
                         ToolBtn("✨", "फेड", panel == "fx") { pn("fx") }
                         ToolBtn("📐", "साइज़", panel == "fmt") { pn("fmt") }
                     }
