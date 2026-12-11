@@ -1557,6 +1557,12 @@ class ChromaShader(
     }
 }
 
+/** बहुत बड़े Editor को कई छोटे हिस्सों में बाँटने के लिए (JVM का 64KB method सीमा पार न हो)। */
+@Composable
+fun Part(content: @Composable () -> Unit) {
+    content()
+}
+
 class Saved(
     val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>, val music: Uri?, val musicName: String,
     val vol: Float, val fmt: Int, val look: Int
@@ -2468,6 +2474,7 @@ fun Editor(speak: (String) -> Unit) {
         Spacer(Modifier.height(4.dp))
 
         val ar = when (fmtSel) { 1 -> 16f / 9f; 2 -> 9f / 16f; 3 -> 1f; else -> srcAspect }
+        Part {
         Box(Modifier.fillMaxWidth().height(if (panel.isEmpty()) 250.dp else 180.dp).background(Color.Black), contentAlignment = Alignment.Center) {
             BoxWithConstraints(Modifier.fillMaxHeight().aspectRatio(ar).clip(RoundedCornerShape(2.dp))) {
                 val bw = maxWidth
@@ -2587,6 +2594,7 @@ fun Editor(speak: (String) -> Unit) {
                 if (fa > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = fa.coerceIn(0f, 1f))))
             }
         }
+        }
         Spacer(Modifier.height(2.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text("${fmt(posMs)}/${fmt(totalMs)}", fontSize = 14.sp, modifier = Modifier.weight(1f))
@@ -2612,6 +2620,7 @@ fun Editor(speak: (String) -> Unit) {
 
         // ---- Multi Timeline ----
         val tlH = 84 + (if (pics.isNotEmpty()) 28 else 0) + (if (titles.isNotEmpty()) 28 else 0) + (if (music != null) 28 else 0) + (if (voice != null) 28 else 0) + (if (sfxList.isNotEmpty()) 28 else 0)
+        Part {
         BoxWithConstraints(Modifier.fillMaxWidth().height(tlH.dp).background(Color(0xFF0D1B2A))) {
             val half = maxWidth / 2
             Column(Modifier.horizontalScroll(scroll).padding(start = half, end = half)) {
@@ -2765,12 +2774,13 @@ fun Editor(speak: (String) -> Unit) {
             }
             Box(Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color(0xFFFFEB3B)))
         }
+        }
 
         // ======== बीच का हिस्सा: चुने हुए बटन का पैनल (यही स्क्रॉल होता है) ========
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
                 when (panel) {
-                    "add" -> {
+                    "add" -> Part {
                         Text("✚ क्या जोड़ना है?", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
                         Button(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🎬 वीडियो जोड़ो (मुख्य टाइमलाइन में)") }
@@ -2785,7 +2795,7 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         Text("वीडियो के ऊपर वीडियो (PiP) अगले version में आएगा।", fontSize = 11.sp)
                     }
-                    "cut" -> {
+                    "cut" -> Part {
                         val c = clips.getOrNull(sel)
                         Text("✂ कटाई", style = MaterialTheme.typography.titleSmall)
                         if (c == null) Text("पहले timeline में कोई वीडियो clip चुनो (उस पर टैप करो)।")
@@ -2874,7 +2884,7 @@ fun Editor(speak: (String) -> Unit) {
                             }
                         }
                     }
-                    "title" -> {
+                    "title" -> Part {
                         Text("🅣 टाइटल", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2906,7 +2916,7 @@ fun Editor(speak: (String) -> Unit) {
                             ) { Text("✎ ${fmt(t.startMs)} • ${t.text}", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp) }
                         }
                     }
-                    "ovl" -> {
+                    "ovl" -> Part {
                         Text("🖼 फोटो / लोगो (वीडियो के ऊपर)", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2973,12 +2983,12 @@ fun Editor(speak: (String) -> Unit) {
                             }
                         }
                     }
-                    "look" -> {
+                    "look" -> Part {
                         Text("🎨 रंग / Look (Export में लगेगा)", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
                         ChipRow(looks, lookSel) { lookSel = it }
                     }
-                    "cap" -> {
+                    "cap" -> Part {
                         Text("🤖 Auto Caption (रिकॉर्डिंग / video से अपने आप)", style = MaterialTheme.typography.titleSmall)
                         Text("आवाज़ रिकॉर्ड कर लो (🎵 संगीत → 🎙) या video में बोली हुई आवाज़ हो, फिर एक बटन से सारी बातें सही समय पर टाइटल बन जाती हैं। यह फ़ोन पर ही चलता है, model एक बार डाउनलोड होता है।", fontSize = 11.sp)
                         Spacer(Modifier.height(6.dp))
@@ -3024,7 +3034,7 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(4.dp))
                         Text("ज़रूरी: इंटरनेट चालू हो। शांत जगह में और फ़ोन का मुँह-माइक के पास रखकर बोलो। Earphone में video की आवाज़ से कैप्शन नहीं बनेंगे। बाद में हर कैप्शन को टाइटल की सूची में टैप करके सुधार सकते हो।", fontSize = 11.sp)
                     }
-                    "clipfx" -> {
+                    "clipfx" -> Part {
                         val c = clips.getOrNull(sel)
                         Text("🎚 क्लिप: आवाज़, ज़ूम, घुमाना", style = MaterialTheme.typography.titleSmall)
                         if (c == null) Text("पहले timeline में कोई वीडियो clip चुनो (उस पर टैप करो)।", fontSize = 12.sp)
@@ -3059,7 +3069,7 @@ fun Editor(speak: (String) -> Unit) {
                             Text("ज़ूम में video बीच से बड़ा होता है और किनारे कट जाते हैं। यह सिर्फ़ चुने हुए clip पर लगेगा। आवाज़ का बदलाव preview चलाने पर सुनाई देगा।", fontSize = 11.sp)
                         }
                     }
-                    "spd" -> {
+                    "spd" -> Part {
                         val c = clips.getOrNull(sel)
                         Text("⏩ स्पीड", style = MaterialTheme.typography.titleSmall)
                         if (c == null) Text("पहले timeline में कोई वीडियो clip चुनो (उस पर टैप करो)।", fontSize = 12.sp)
@@ -3073,7 +3083,7 @@ fun Editor(speak: (String) -> Unit) {
                             Text("0.25x–0.75x = स्लो मोशन, 1.5x–3x = तेज़। आवाज़ की पिच नहीं बदलती। यह सिर्फ़ चुने हुए clip पर लगेगा, बाक़ी clip वैसे ही रहेंगे।", fontSize = 11.sp)
                         }
                     }
-                    "fx" -> {
+                    "fx" -> Part {
                         Text("✨ फेड (काले में धीरे से आना-जाना)", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
                         Text("शुरू में फेड-इन", fontSize = 12.sp)
@@ -3083,13 +3093,13 @@ fun Editor(speak: (String) -> Unit) {
                         ChipRow(fadeOpts, fadeOutSel) { fadeOutSel = it }
                         Text("फेड सिर्फ़ Export में लगेगा, preview में नहीं दिखेगा।", fontSize = 11.sp)
                     }
-                    "fmt" -> {
+                    "fmt" -> Part {
                         Text("📐 साइज़ / फ़ॉर्मेट", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
                         ChipRow(formats, fmtSel) { fmtSel = it }
                         Text("9:16 Shorts में video बीच से कटकर खड़ा हो जाता है। ऊपर का preview भी वैसा ही दिखेगा।", fontSize = 11.sp)
                     }
-                    "audio" -> {
+                    "audio" -> Part {
                         Text("🎵 संगीत / आवाज़", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -3151,7 +3161,7 @@ fun Editor(speak: (String) -> Unit) {
                             }) { Text(if (c.mute) "🔊 चुने clip की आवाज़ चालू करो" else "🔇 चुने clip की आवाज़ बंद करो") }
                         }
                     }
-                    "lst" -> {
+                    "lst" -> Part {
                         Text("📋 सारे टाइटल / कैप्शन की सूची (${titles.size})", style = MaterialTheme.typography.titleSmall)
                         Text("यहीं लिखे हुए शब्द सीधे सुधारो। ▶ दबाओ तो पीली लाइन उस कैप्शन पर पहुँच जाएगी।", fontSize = 11.sp)
                         Spacer(Modifier.height(4.dp))
@@ -3190,7 +3200,7 @@ fun Editor(speak: (String) -> Unit) {
                             }
                         }
                     }
-                    "thumb" -> {
+                    "thumb" -> Part {
                         Text("🖼 YouTube Thumbnail", style = MaterialTheme.typography.titleSmall)
                         Text("पीली लाइन को सबसे अच्छे frame पर रखो। उस समय जो फोटो/लोगो/टाइटल/कैप्शन दिख रहे हैं वे भी thumbnail में आएँगे। ऊपर से बड़ा हेडलाइन भी लिख सकते हो।", fontSize = 11.sp)
                         Spacer(Modifier.height(4.dp))
@@ -3273,7 +3283,7 @@ fun Editor(speak: (String) -> Unit) {
                             }
                         }, enabled = !thumbBusy, modifier = Modifier.fillMaxWidth()) { Text(if (thumbBusy) "⏳ बन रहा है…" else "🖼 Thumbnail बनाओ") }
                     }
-                    "pre" -> {
+                    "pre" -> Part {
                         Text("🚀 एक बटन में तैयार (प्रीसेट)", style = MaterialTheme.typography.titleSmall)
                         Text("साइज़, फेड और कैप्शन की सेटिंग एक साथ बदलती है। बाद में हर चीज़ अलग से भी बदल सकते हो।", fontSize = 11.sp)
                         Spacer(Modifier.height(6.dp))
@@ -3289,7 +3299,7 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         Text("इसके बाद 🤖 AI → Auto कैप्शन से कैप्शन बनाओ और ⬇ Export दबाओ।", fontSize = 11.sp)
                     }
-                    "astu" -> {
+                    "astu" -> Part {
                         Text("🎧 ऑडियो स्टूडियो", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(4.dp))
                         Text("🎵 संगीत सुधारो", fontSize = 13.sp)
@@ -3391,7 +3401,7 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         Text("टिप: पहले आवाज़ रिकॉर्ड और साफ़ करो, फिर संगीत तैयार करो, ताकि ducking सही बैठे।", fontSize = 11.sp)
                     }
-                    "chroma" -> {
+                    "chroma" -> Part {
                         Text("🟩 ग्रीन स्क्रीन हटाओ (Chroma key)", style = MaterialTheme.typography.titleSmall)
                         Text("हरे (या नीले) पर्दे के आगे रिकॉर्ड किए video का पर्दा हट जाता है और पीछे आपका 🌄 बैकग्राउंड दिखता है।", fontSize = 11.sp)
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3406,7 +3416,7 @@ fun Editor(speak: (String) -> Unit) {
                         Text("पीछे का दृश्य: 🌄 बैकग्राउंड में रंग या gradient चुनो। न चुनो तो काला दिखेगा। फोटो वाला background इसमें अभी नहीं चलता, सिर्फ़ रंग और gradient चलते हैं।", fontSize = 11.sp)
                         Text("टिप: पर्दा सीधा और एक जैसी रोशनी वाला हो, कपड़े पर हरा रंग न हो। Export में भी यही लगता है।", fontSize = 11.sp)
                     }
-                    "bg" -> {
+                    "bg" -> Part {
                         Text("🌄 बैकग्राउंड (video के पीछे)", style = MaterialTheme.typography.titleSmall)
                         Text("video छोटा करो (ज़ूम 1x से कम) या नीचे वाला switch चालू करो, तब किनारों पर यह background दिखेगा। Green screen हटाने के बाद पीछे का दृश्य भी यही बनेगा।", fontSize = 11.sp)
                         Spacer(Modifier.height(4.dp))
@@ -3436,7 +3446,7 @@ fun Editor(speak: (String) -> Unit) {
                         }
                         Text("यह 📐 साइज़ में 9:16 / 16:9 / 1:1 चुनने पर काम आता है। चालू हो तो video कटता नहीं, ऊपर-नीचे background भरता है। Export में भी लगेगा।", fontSize = 11.sp)
                     }
-                    "set" -> {
+                    "set" -> Part {
                         Text("⚙ सेटिंग", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(4.dp))
                         Text("भाषा / Language", fontSize = 13.sp)
@@ -3460,7 +3470,7 @@ fun Editor(speak: (String) -> Unit) {
                         }
                         Text("1080p, 2K, 4K video जोड़ते ही ऐप पीछे अपने आप हल्का 720p copy बना लेता है और edit उसी पर चलता है, इसलिए फ़ोन अटकता नहीं। Export हमेशा असली बड़ी quality से बनता है। copy बनने में कुछ समय लगता है, तब तक असली video चलेगा।", fontSize = 11.sp)
                     }
-                    "tts" -> {
+                    "tts" -> Part {
                         Text("🗣 लिखो → आवाज़ बनाओ (Text to Speech)", style = MaterialTheme.typography.titleSmall)
                         Text("टेक्स्ट लिखो, ऐप खुद बोलकर आवाज़ बना देगा। बिना माइक के voice-over। पीली लाइन जहाँ है वहीं से आवाज़ शुरू होगी।", fontSize = 11.sp)
                         OutlinedTextField(value = ttsText, onValueChange = { ttsText = it },
@@ -3531,7 +3541,7 @@ fun Editor(speak: (String) -> Unit) {
                         }) { Text(if (audioBusy) "⏳ रुको…" else "🗣 बोलकर आवाज़ बनाओ") }
                         Text("नई आवाज़ पुरानी voice-over की जगह लेगी। बाद में 🎙 आवाज़ बदलो और गूंज भी लगा सकते हो, और 🤖 Auto कैप्शन भी चलेगा।", fontSize = 11.sp)
                     }
-                    "sfx" -> {
+                    "sfx" -> Part {
                         Text("🔊 साउंड इफ़ेक्ट", style = MaterialTheme.typography.titleSmall)
                         Text("पीली लाइन जहाँ है वहाँ आवाज़ जुड़ेगी। पहले लाइन सही जगह रखो।", fontSize = 11.sp)
                         ChipRow(sfxNames, sfxSel) { sfxSel = it }
@@ -3570,7 +3580,7 @@ fun Editor(speak: (String) -> Unit) {
                             }
                         }
                     }
-                    "sil" -> {
+                    "sil" -> Part {
                         Text("🔇 चुप्पी हटाओ (Auto Jump-cut)", style = MaterialTheme.typography.titleSmall)
                         Text("video में जहाँ कोई बोल नहीं रहा, वह चुप्पी अपने आप कट जाती है और बोलने वाले टुकड़े बचते हैं। लंबे video और कहानी के लिए बहुत काम का है।", fontSize = 11.sp)
                         Spacer(Modifier.height(6.dp))
@@ -3636,7 +3646,7 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(4.dp))
                         Text("गलत लगे तो ऊपर ↶ दबाकर वापस ला सकते हो। टाइटल और फोटो का समय वही रहता है, इसलिए यह काम सबसे पहले करो और टाइटल/कैप्शन बाद में लगाओ।", fontSize = 11.sp)
                     }
-                    "exp" -> {
+                    "exp" -> Part {
                         Text("⬇ Export", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
                         Button(onClick = { doExport() }, enabled = clips.isNotEmpty() && !exporting, modifier = Modifier.fillMaxWidth()) {
