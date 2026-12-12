@@ -1777,6 +1777,8 @@ fun Editor(speak: (String) -> Unit) {
     val tts = remember { android.speech.tts.TextToSpeech(ctx) { st -> ttsOk = (st == android.speech.tts.TextToSpeech.SUCCESS) } }
     val prefs = remember { ctx.getSharedPreferences("cutkaro_prefs", Context.MODE_PRIVATE).also { appEnglish = it.getBoolean("en", false) } }
     var expRes by remember { mutableIntStateOf(prefs.getInt("expRes", 0)) }
+    var expQ by remember { mutableIntStateOf(prefs.getInt("expQ", 0).coerceIn(0, 4)) }
+    var shareTick by remember { mutableIntStateOf(0) }
     var bgSel by remember { mutableIntStateOf(0) }
     var bgFit by remember { mutableStateOf(true) }
     var bgImg by remember { mutableStateOf<Bitmap?>(null) }
@@ -2342,10 +2344,11 @@ fun Editor(speak: (String) -> Unit) {
                 if (pips.isNotEmpty()) compB.setVideoCompositorSettings(pipSettings(pips.toList()))
                 val comp = compB.build()
                 val out = File(ctx.cacheDir, "cutkaro_out.mp4").also { it.delete() }
-                val tr = Transformer.Builder(ctx).addListener(object : Transformer.Listener {
+                val tr = transformerBuilder(ctx, expQ).addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         exporting = false
                         val ok = saveToMovies(ctx, out)
+                        shareTick++
                         status = if (ok) "हो गया! Movies/CutKaro में सेव है" else "सेव नहीं हो पाया"
                         speak("Khemsing Sahu ji, aapka video export ho gaya hai")
                     }
@@ -3837,6 +3840,7 @@ fun Editor(speak: (String) -> Unit) {
                         }
                         if (exporting) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
                         Text("बनने के बाद video Movies/CutKaro में मिलेगा और आवाज़ आएगी।", fontSize = 11.sp)
+                        ExportExtras(expQ, { expQ = it; prefs.edit().putInt("expQ", it).apply() }, ctx, shareTick >= 0 && lastSavedUri != null, { status = "पहले एक video export करो" })
                         Text("साइज़: ${formats[fmtSel]} • रंग: ${looks[lookSel]} • टाइटल: ${titles.size} • फोटो: ${pics.size}" +
                             (if (music != null) " • संगीत ✓" else ""), fontSize = 11.sp)
                     }
@@ -3927,6 +3931,7 @@ fun saveToMovies(ctx: Context, f: File): Boolean = try {
         }
         val u = ctx.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v)!!
         ctx.contentResolver.openOutputStream(u)!!.use { o -> f.inputStream().use { it.copyTo(o) } }
+        lastSavedUri = u
     } else {
         val d = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "CutKaro")
         d.mkdirs(); f.copyTo(File(d, name), true)
