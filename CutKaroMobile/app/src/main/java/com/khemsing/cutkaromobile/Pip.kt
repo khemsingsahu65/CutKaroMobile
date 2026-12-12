@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,7 +57,7 @@ class PipState {
     var y by mutableStateOf(0.85f)
     var rot by mutableStateOf(0f)
     var mute by mutableStateOf(true)
-    var sel by mutableStateOf(true)
+    var alpha by mutableStateOf(1f)
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -78,10 +79,10 @@ fun pipSequence(p: PipState, totalMs: Long, outAspect: Float): EditedMediaItemSe
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
-fun pipSettings(p: PipState): VideoCompositorSettings = object : VideoCompositorSettings {
+fun pipSettings(list: List<PipState>): VideoCompositorSettings = object : VideoCompositorSettings {
     override fun getOutputSize(inputSizes: List<Size>): Size = inputSizes[0]
     override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
-        if (inputId == 0) return OverlaySettings.Builder().build()
+        val p = list.getOrNull(inputId - 1) ?: return OverlaySettings.Builder().build()
         val ax = p.x.coerceIn(-1f, 1f)
         val ay = -p.y.coerceIn(-1f, 1f)
         val b = OverlaySettings.Builder()
@@ -89,14 +90,15 @@ fun pipSettings(p: PipState): VideoCompositorSettings = object : VideoCompositor
             .setOverlayFrameAnchor(ax, ay)
             .setBackgroundFrameAnchor(ax, ay)
             .setRotationDegrees(-p.rot)
-        if (presentationTimeUs < p.startMs * 1000L) b.setAlphaScale(0f)
+            .setAlphaScale(if (presentationTimeUs < p.startMs * 1000L) 0f else p.alpha.coerceIn(0f, 1f))
         return b.build()
     }
 }
 
 /** preview में PiP window — मुख्य player के साथ चलती है; कोनों के गोले = साइज़, नीचे ↻ = घुमाओ, बीच में खींचो = जगह */
 @Composable
-fun PipPreview(p: PipState, bw: Dp, bh: Dp, ar: Float, isPlaying: () -> Boolean, getPos: () -> Long) {
+fun PipPreview(p: PipState, selected: Boolean, onSelect: () -> Unit, bw: Dp, bh: Dp, ar: Float, isPlaying: () -> Boolean, getPos: () -> Long) {
+    val onSel by rememberUpdatedState(onSelect)
     val ctx = LocalContext.current
     val dens = LocalDensity.current
     val pp = remember { ExoPlayer.Builder(ctx).build() }
@@ -141,19 +143,19 @@ fun PipPreview(p: PipState, bw: Dp, bh: Dp, ar: Float, isPlaying: () -> Boolean,
         Modifier.offset(offX - m, offY - m).size(pw + m * 2, ph + m * 2)
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, rot ->
-                    p.sel = true
+                    onSel()
                     val tx = (bwPx - bwPx * p.size).coerceAtLeast(1f)
                     val ty = (bhPx - bwPx * p.size / ar).coerceAtLeast(1f)
                     p.x = (p.x + pan.x / tx * 2f).coerceIn(-1f, 1f)
                     p.y = (p.y + pan.y / ty * 2f).coerceIn(-1f, 1f)
-                    if (zoom != 1f) p.size = (p.size * zoom).coerceIn(0.15f, 0.9f)
+                    if (zoom != 1f) p.size = (p.size * zoom).coerceIn(0.1f, 1.5f)
                     p.rot = p.rot + rot
                 }
             }
-            .clickable { p.sel = true }
+            .clickable { onSel() }
     ) {
         Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = p.rot }) {
-            Box(Modifier.fillMaxSize().padding(m).clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp))) {
+            Box(Modifier.fillMaxSize().padding(m).clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp)).graphicsLayer { alpha = p.alpha }) {
                 AndroidView(
                     factory = { c ->
                         val root = FrameLayout(c)
@@ -172,9 +174,9 @@ fun PipPreview(p: PipState, bw: Dp, bh: Dp, ar: Float, isPlaying: () -> Boolean,
                     },
                     modifier = Modifier.fillMaxSize()
                 )
-                if (p.sel) Box(Modifier.fillMaxSize().border(1.5.dp, Color.White))
+                if (selected) Box(Modifier.fillMaxSize().border(1.5.dp, Color.White))
             }
-            if (p.sel) {
+            if (selected) {
                 @Composable
                 fun Corner(al: Alignment, ox: Dp, oy: Dp, sx: Float, sy: Float) {
                     Box(
@@ -185,7 +187,7 @@ fun PipPreview(p: PipState, bw: Dp, bh: Dp, ar: Float, isPlaying: () -> Boolean,
                                     val pwPx = bwPx * p.size
                                     val phPx = pwPx / ar
                                     val delta = (d.x * sx + d.y * sy * pwPx / phPx) / 2f
-                                    p.size = ((pwPx + 2f * delta) / bwPx).coerceIn(0.15f, 0.9f)
+                                    p.size = ((pwPx + 2f * delta) / bwPx).coerceIn(0.1f, 1.5f)
                                 }
                             }
                     )
@@ -213,52 +215,78 @@ fun PipPreview(p: PipState, bw: Dp, bh: Dp, ar: Float, isPlaying: () -> Boolean,
 }
 
 @Composable
-fun PipPanel(p: PipState, ctx: Context, totalMs: Long, posMs: Long, setStatus: (String) -> Unit) {
+fun PipPanel(pips: SnapshotStateList<PipState>, selIdx: Int, onSel: (Int) -> Unit, ctx: Context, totalMs: Long, posMs: Long, setStatus: (String) -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) {
             try { ctx.contentResolver.takePersistableUriPermission(u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (e: Exception) {}
-            p.uri = u
-            p.name = nameOf(ctx, u)
-            p.durMs = durOf(ctx, u)
-            p.startMs = posMs
-            p.sel = true
+            val n = PipState()
+            n.uri = u
+            n.name = nameOf(ctx, u)
+            n.durMs = durOf(ctx, u)
+            n.startMs = posMs
+            val k = pips.size
+            n.x = if (k % 2 == 0) 0.85f else -0.85f
+            n.y = 0.85f - (k / 2) * 0.5f
+            pips.add(n)
+            onSel(pips.size - 1)
             setStatus("वीडियो ओवरले जुड़ गया — preview में उँगली से हिलाओ")
         }
     }
-    Text("🪟 वीडियो ओवरले (PiP)", style = MaterialTheme.typography.titleSmall)
-    Text("मुख्य video के ऊपर छोटी दूसरी video। preview में उँगली से खींचो, कोने के गोलों से बड़ा-छोटा करो, नीचे ↻ से घुमाओ। timeline में 🪟 की पट्टी खींचकर समय बदलो।", fontSize = 11.sp)
+    Text("🪟 वीडियो ओवरले (जितने चाहो उतने)", style = MaterialTheme.typography.titleSmall)
+    Text("मुख्य video के ऊपर छोटी दूसरी video। हर ओवरले को अलग समय और अलग जगह पर लगा सकते हो।", fontSize = 11.sp)
     Spacer(Modifier.height(6.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Button(onClick = { picker.launch(arrayOf("video/*")) }) { Text(if (p.uri == null) "🎬 ओवरले video चुनो" else "🔄 बदलो") }
-        if (p.uri != null) OutlinedButton(onClick = { p.uri = null; p.name = ""; p.durMs = 0L; p.startMs = 0L; p.rot = 0f }) { Text("🗑 हटाओ") }
+    Button(onClick = { picker.launch(arrayOf("video/*")) }) { Text("➕ नया ओवरले video जोड़ो") }
+    if (pips.isNotEmpty()) {
+        Spacer(Modifier.height(4.dp))
+        Text("ओवरले चुनो (${pips.size})", fontSize = 12.sp)
+        ChipRow(pips.mapIndexed { i, q -> "${i + 1}. " + q.name.take(10) }, selIdx.coerceIn(0, pips.lastIndex)) { onSel(it) }
     }
-    if (p.uri != null) {
+    val p = pips.getOrNull(selIdx)
+    if (p != null) {
+        Spacer(Modifier.height(4.dp))
         Text(p.name + "  (" + fmt(p.durMs) + ")  • शुरू " + fmt(p.startMs), fontSize = 11.sp)
         Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { p.startMs = posMs.coerceIn(0L, maxOf(totalMs - 500L, 0L)); setStatus("ओवरले अब यहाँ से शुरू होगा") }) { Text("▶ यहाँ से शुरू", fontSize = 12.sp) }
-            OutlinedButton(onClick = { p.rot = (p.rot + 90f) % 360f }) { Text("↻ 90°", fontSize = 12.sp) }
-            OutlinedButton(onClick = { p.rot = 0f }) { Text("सीधा", fontSize = 12.sp) }
-        }
-        Text("जगह", fontSize = 12.sp)
+        NudgePad(
+            onMove = { dx, dy -> p.x = (p.x + dx * 2f).coerceIn(-1f, 1f); p.y = (p.y - dy * 2f).coerceIn(-1f, 1f) },
+            onSize = { f -> p.size = (p.size * f).coerceIn(0.1f, 1.5f) },
+            onRot = { d -> p.rot = p.rot + d }
+        )
+        Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick = { p.x = -0.85f; p.y = -0.85f }) { Text("↖", fontSize = 12.sp) }
             OutlinedButton(onClick = { p.x = 0.85f; p.y = -0.85f }) { Text("↗", fontSize = 12.sp) }
             OutlinedButton(onClick = { p.x = 0f; p.y = 0f }) { Text("●", fontSize = 12.sp) }
             OutlinedButton(onClick = { p.x = -0.85f; p.y = 0.85f }) { Text("↙", fontSize = 12.sp) }
             OutlinedButton(onClick = { p.x = 0.85f; p.y = 0.85f }) { Text("↘", fontSize = 12.sp) }
+            OutlinedButton(onClick = { p.rot = 0f }) { Text("सीधा", fontSize = 12.sp) }
         }
-        Text("साइज़", fontSize = 12.sp)
-        Slider(value = p.size, valueRange = 0.15f..0.9f, onValueChange = { p.size = it })
+        Text("साइज़: ${(p.size * 100).toInt()}%", fontSize = 12.sp)
+        Slider(value = p.size, valueRange = 0.1f..1.5f, onValueChange = { p.size = it })
+        Text("पारदर्शिता (धुंधला): ${(p.alpha * 100).toInt()}%", fontSize = 12.sp)
+        Slider(value = p.alpha, valueRange = 0.1f..1f, onValueChange = { p.alpha = it })
+        Text("कब से शुरू: ${fmt(p.startMs)}", fontSize = 12.sp)
+        Slider(value = p.startMs.toFloat(), valueRange = 0f..maxOf(totalMs - 500L, 1000L).toFloat(), onValueChange = { p.startMs = it.toLong() })
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { p.startMs = posMs.coerceIn(0L, maxOf(totalMs - 500L, 0L)) }) { Text("▶ पीली लाइन से शुरू", fontSize = 12.sp) }
+            OutlinedButton(onClick = { p.startMs = 0L }) { Text("0:00 से", fontSize = 12.sp) }
+        }
+        Text("परत (कौन ऊपर रहे)", fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { if (selIdx < pips.size - 1) { val t = pips.removeAt(selIdx); pips.add(selIdx + 1, t); onSel(selIdx + 1) } }) { Text("▲ ऊपर लाओ", fontSize = 12.sp) }
+            OutlinedButton(onClick = { if (selIdx > 0) { val t = pips.removeAt(selIdx); pips.add(selIdx - 1, t); onSel(selIdx - 1) } }) { Text("▼ नीचे भेजो", fontSize = 12.sp) }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(checked = p.mute, onCheckedChange = { p.mute = it })
             Spacer(Modifier.width(8.dp))
-            Text(if (p.mute) "ओवरले की आवाज़ बंद" else "ओवरले की आवाज़ चालू", fontSize = 13.sp)
+            Text(if (p.mute) "इसकी आवाज़ बंद" else "इसकी आवाज़ चालू", fontSize = 13.sp)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(checked = p.sel, onCheckedChange = { p.sel = it })
-            Spacer(Modifier.width(8.dp))
-            Text("preview में box और गोले दिखाओ", fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = {
+                val c = PipState(); c.uri = p.uri; c.name = p.name; c.durMs = p.durMs; c.startMs = p.startMs
+                c.size = p.size; c.x = (p.x - 0.2f).coerceIn(-1f, 1f); c.y = (p.y - 0.2f).coerceIn(-1f, 1f); c.rot = p.rot; c.mute = true; c.alpha = p.alpha
+                pips.add(c); onSel(pips.size - 1)
+            }) { Text("⧉ कॉपी", fontSize = 12.sp) }
+            OutlinedButton(onClick = { pips.removeAt(selIdx); onSel(if (pips.isEmpty()) -1 else minOf(selIdx, pips.lastIndex)) }) { Text("🗑 हटाओ", fontSize = 12.sp) }
         }
     }
 }

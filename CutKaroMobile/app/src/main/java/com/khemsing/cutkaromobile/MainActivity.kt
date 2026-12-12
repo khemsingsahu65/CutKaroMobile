@@ -138,7 +138,7 @@ fun natCompare(a: String, b: String): Int {
 data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false, val speed: Float = 1f, val vol: Float = 1f, val zoom: Float = 1f, val rot: Int = 0, val flip: Boolean = false)
 data class Title(val text: String, val startMs: Long, val durMs: Long, val style: Int, val px: Float = -2f, val py: Float = -2f)
 /** वीडियो के ऊपर लगने वाली फोटो / लोगो। x, y: -1..1 (बीच = 0), size: चौड़ाई का हिस्सा */
-data class Pic(val uri: Uri, val name: String, val startMs: Long, val durMs: Long, val x: Float, val y: Float, val size: Float, val rot: Float = 0f, val flip: Boolean = false)
+data class Pic(val uri: Uri, val name: String, val startMs: Long, val durMs: Long, val x: Float, val y: Float, val size: Float, val rot: Float = 0f, val flip: Boolean = false, val alpha: Float = 1f)
 data class Snap(val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>)
 
 /** pos: 0 नीचे-बीच, 1 ऊपर-बीच, 2 नीचे-बायाँ (लोअर थर्ड), 3 बीच */
@@ -280,6 +280,7 @@ class FrameOverlay(private val titles: List<Title>, private val pics: List<Pair<
             cv.save()
             if (p.rot != 0f) cv.rotate(p.rot, cx, cy)
             if (p.flip) cv.scale(-1f, 1f, cx, cy)
+            pp.alpha = (p.alpha.coerceIn(0f, 1f) * 255).toInt()
             cv.drawBitmap(b, null, RectF(cx - dw / 2, cy - dh / 2, cx + dw / 2, cy + dh / 2), pp)
             cv.restore()
         }
@@ -1823,14 +1824,17 @@ fun Editor(speak: (String) -> Unit) {
                 player.prepare()
                 player.playWhenReady = was
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Throwable) {
-            status = "ग्रीन स्क्रीन preview नहीं चला: ${e.javaClass.simpleName}"
+            status = "preview effect नहीं चला: ${e.javaClass.simpleName}"
         }
     }
     val musicPlayer = remember { ExoPlayer.Builder(ctx).build() }
     val voicePlayer = remember { ExoPlayer.Builder(ctx).build() }
     val sfxPlayer = remember { ExoPlayer.Builder(ctx).build() }
-    val pip = remember { PipState() }
+    val pips = remember { mutableStateListOf<PipState>() }
+    var pipSel by remember { mutableIntStateOf(-1) }
     var dragI by remember { mutableIntStateOf(-1) }
     var dragDx by remember { mutableFloatStateOf(0f) }
     DisposableEffect(Unit) {
@@ -2276,7 +2280,7 @@ fun Editor(speak: (String) -> Unit) {
                 val seq = EditedMediaItemSequence.Builder().apply { items.forEach { addItem(it) } }.build()
                 val seqs = mutableListOf(seq)
                 val pipOutAspect = when (fmtSel) { 1 -> 16f / 9f; 2 -> 9f / 16f; 3 -> 1f; else -> srcAspect }
-                if (pip.uri != null) seqs.add(pipSequence(pip, totalMs, pipOutAspect))
+                pips.forEachIndexed { pk, pv -> seqs.add(1 + pk, pipSequence(pv, totalMs, pipOutAspect)) }
                 music?.let { mu ->
                     val vp = ChannelMixingAudioProcessor()
                     vp.putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(musicVol))
@@ -2331,7 +2335,7 @@ fun Editor(speak: (String) -> Unit) {
                 if (fadeInSel > 0 || fadeOutSel > 0) ovs.add(FadeOverlay(totalMs, fadeMs[fadeInSel], fadeMs[fadeOutSel]))
                 if (ovs.isNotEmpty()) vfx.add(OverlayEffect(ImmutableList.copyOf(ovs)))
                 val compB = Composition.Builder(seqs).setEffects(Effects(listOf<AudioProcessor>(), vfx))
-                if (pip.uri != null) compB.setVideoCompositorSettings(pipSettings(pip))
+                if (pips.isNotEmpty()) compB.setVideoCompositorSettings(pipSettings(pips.toList()))
                 val comp = compB.build()
                 val out = File(ctx.cacheDir, "cutkaro_out.mp4").also { it.delete() }
                 val tr = Transformer.Builder(ctx).addListener(object : Transformer.Listener {
@@ -2531,7 +2535,9 @@ fun Editor(speak: (String) -> Unit) {
                         rotationZ = -(clips.getOrNull(sel)?.rot ?: 0).toFloat()
                     }
                 )
-                if (pip.uri != null) PipPreview(pip, bw, bh, ar, { playing }, { globalPos() })
+                pips.forEachIndexed { pk, pv ->
+                    key(pv) { PipPreview(pv, pk == pipSel, { pipSel = pk; panel = "pip" }, bw, bh, ar, { playing }, { globalPos() }) }
+                }
                 if (bgSel != 0) {
                     val bgp = if (bgSel > 0) bgPresets[bgSel - 1] else null
                     val bgi = bgImg?.asImageBitmap()
@@ -2659,7 +2665,7 @@ fun Editor(speak: (String) -> Unit) {
         Spacer(Modifier.height(4.dp))
 
         // ---- Multi Timeline ----
-        val tlH = 84 + (minOf(pics.size, 4) * 28) + (if (pip.uri != null) 28 else 0) + (if (titles.isNotEmpty()) 28 else 0) + (if (music != null) 28 else 0) + (if (voice != null) 28 else 0) + (if (sfxList.isNotEmpty()) 28 else 0)
+        val tlH = 84 + (minOf(pics.size, 4) * 28) + (minOf(pips.size, 4) * 28) + (if (titles.isNotEmpty()) 28 else 0) + (if (music != null) 28 else 0) + (if (voice != null) 28 else 0) + (if (sfxList.isNotEmpty()) 28 else 0)
         Part {
         BoxWithConstraints(Modifier.fillMaxWidth().height(tlH.dp).background(Color(0xFF0D1B2A))) {
             val half = maxWidth / 2
@@ -2710,26 +2716,28 @@ fun Editor(speak: (String) -> Unit) {
                     }
                     }
                 }
-                if (pip.uri != null) {
-                    Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
-                        Box(
-                            Modifier.offset(x = (pip.startMs / 1000f * DP_PER_SEC).dp)
-                                .width((minOf(pip.durMs, maxOf(totalMs - pip.startMs, 500L)) / 1000f * DP_PER_SEC).dp)
-                                .fillMaxHeight().padding(2.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (pip.sel) Color(0xFF00BFA5) else Color(0xFF00897B))
-                                .clickable { pip.sel = true; panel = "pip" }
-                                .pointerInput(Unit) {
-                                    detectHorizontalDragGestures { ch, d ->
-                                        ch.consume()
-                                        pip.sel = true
-                                        val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
-                                        pip.startMs = (pip.startMs + dMs).coerceIn(0L, maxOf(totalMs - 500L, 0L))
+                pips.forEachIndexed { pk, pv ->
+                    if (pk < 4) {
+                        Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
+                            Box(
+                                Modifier.offset(x = (pv.startMs / 1000f * DP_PER_SEC).dp)
+                                    .width((minOf(pv.durMs, maxOf(totalMs - pv.startMs, 500L)) / 1000f * DP_PER_SEC).dp)
+                                    .fillMaxHeight().padding(2.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (pk == pipSel) Color(0xFF00BFA5) else Color(0xFF00897B))
+                                    .clickable { pipSel = pk; panel = "pip" }
+                                    .pointerInput(pv) {
+                                        detectHorizontalDragGestures { ch, d ->
+                                            ch.consume()
+                                            pipSel = pk
+                                            val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
+                                            pv.startMs = (pv.startMs + dMs).coerceIn(0L, maxOf(totalMs - 500L, 0L))
+                                        }
                                     }
-                                }
-                        ) {
-                            Text("🪟 ${pip.name}", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                                fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
+                            ) {
+                                Text("🪟 ${pv.name}", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                    fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
+                            }
                         }
                     }
                 }
@@ -2896,7 +2904,7 @@ fun Editor(speak: (String) -> Unit) {
             }
             Column(Modifier.align(Alignment.TopStart).width(30.dp).background(Color(0xE60D1B2A))) {
                 repeat(minOf(pics.size, 4)) { Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🖼", fontSize = 14.sp) } }
-                if (pip.uri != null) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🪟", fontSize = 14.sp) }
+                repeat(minOf(pips.size, 4)) { Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🪟", fontSize = 14.sp) } }
                 Box(Modifier.height(80.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🎞", fontSize = 16.sp) }
                 if (titles.isNotEmpty()) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🅣", fontSize = 14.sp) }
                 if (music != null) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🎵", fontSize = 14.sp) }
@@ -3102,8 +3110,15 @@ fun Editor(speak: (String) -> Unit) {
                                     }
                                 }
                             }
+                            NudgePad(
+                                onMove = { dx, dy -> pics.getOrNull(picSel)?.let { c -> upd(c.copy(x = (c.x + dx * 2f).coerceIn(-1.5f, 1.5f), y = (c.y + dy * 2f).coerceIn(-1.5f, 1.5f))) } },
+                                onSize = { f -> pics.getOrNull(picSel)?.let { c -> upd(c.copy(size = (c.size * f).coerceIn(0.05f, 1.5f))) } },
+                                onRot = { d -> pics.getOrNull(picSel)?.let { c -> upd(c.copy(rot = c.rot + d)) } }
+                            )
                             Text("साइज़: ${(p.size * 100).toInt()}%", fontSize = 12.sp)
-                            Slider(value = p.size, valueRange = 0.05f..1f, onValueChange = { upd(p.copy(size = it)) })
+                            Slider(value = p.size, valueRange = 0.05f..1.5f, onValueChange = { upd(p.copy(size = it)) })
+                            Text("पारदर्शिता (धुंधला): ${(p.alpha * 100).toInt()}%", fontSize = 12.sp)
+                            Slider(value = p.alpha, valueRange = 0.1f..1f, onValueChange = { upd(p.copy(alpha = it)) })
                             Text("बाएँ-दाएँ", fontSize = 12.sp)
                             Slider(value = p.x, valueRange = -1f..1f, onValueChange = { upd(p.copy(x = it)) })
                             Text("ऊपर-नीचे", fontSize = 12.sp)
@@ -3561,7 +3576,7 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         Text("टिप: पहले आवाज़ रिकॉर्ड और साफ़ करो, फिर संगीत तैयार करो, ताकि ducking सही बैठे।", fontSize = 11.sp)
                     }
-                    "pip" -> Part { PipPanel(pip, ctx, totalMs, posMs) { status = it } }
+                    "pip" -> Part { PipPanel(pips, pipSel, { pipSel = it }, ctx, totalMs, posMs) { status = it } }
                     "stk" -> Part { StickerPanel(ctx) { f, em -> pics = pics + Pic(Uri.fromFile(f), em, posMs, 3000L, 0f, 0f, 0.25f); picSel = pics.size - 1; status = "स्टिकर जुड़ गया — preview में उँगली से हिलाओ" } }
                     "chroma" -> Part {
                         Text("🟩 ग्रीन स्क्रीन हटाओ (Chroma key)", style = MaterialTheme.typography.titleSmall)

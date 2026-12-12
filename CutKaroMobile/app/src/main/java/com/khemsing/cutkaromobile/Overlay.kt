@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 /** फोटो / स्टिकर: उँगली से खींचो, दो उँगली से बड़ा-छोटा-घुमाओ; चुनने पर कोनों के गोले (साइज़) और नीचे घुमाने वाला गोला */
 @Composable
@@ -50,7 +52,7 @@ fun PicBox(p: Pic, bmp: Bitmap, bw: Dp, bh: Dp, selected: Boolean, onSelect: () 
                     chg(cur.copy(
                         x = (cur.x + pan.x / bwPx * 2f).coerceIn(-1f, 1f),
                         y = (cur.y - pan.y / bhPx * 2f).coerceIn(-1f, 1f),
-                        size = (cur.size * zoom).coerceIn(0.05f, 1f),
+                        size = (cur.size * zoom).coerceIn(0.05f, 1.5f),
                         rot = cur.rot + rot
                     ))
                 }
@@ -61,7 +63,7 @@ fun PicBox(p: Pic, bmp: Bitmap, bw: Dp, bh: Dp, selected: Boolean, onSelect: () 
             Box(Modifier.fillMaxSize().padding(m)) {
                 Image(
                     bmp.asImageBitmap(), null,
-                    Modifier.fillMaxSize().graphicsLayer { scaleX = if (latest.flip) -1f else 1f },
+                    Modifier.fillMaxSize().graphicsLayer { scaleX = if (latest.flip) -1f else 1f; alpha = latest.alpha },
                     contentScale = ContentScale.Fit
                 )
                 if (selected) Box(Modifier.fillMaxSize().border(1.5.dp, Color.White))
@@ -78,7 +80,7 @@ fun PicBox(p: Pic, bmp: Bitmap, bw: Dp, bh: Dp, selected: Boolean, onSelect: () 
                                     val pwPx = bwPx * cur.size
                                     val phPx = pwPx * bmp.height / bmp.width.toFloat()
                                     val delta = (d.x * sx + d.y * sy * pwPx / phPx) / 2f
-                                    chg(cur.copy(size = ((pwPx + 2f * delta) / bwPx).coerceIn(0.05f, 1f)))
+                                    chg(cur.copy(size = ((pwPx + 2f * delta) / bwPx).coerceIn(0.05f, 1.5f)))
                                 }
                             }
                     )
@@ -126,5 +128,56 @@ fun PicToolbar(modifier: Modifier, onDup: () -> Unit, onFlip: () -> Unit, onDele
         TBtn("⧉") { onDup() }
         TBtn("⇋") { onFlip() }
         TBtn("🗑") { onDelete() }
+    }
+}
+
+@Composable
+private fun RBtn(label: String, onClick: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val cb by rememberUpdatedState(onClick)
+    Box(
+        Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF263B52))
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    cb()
+                    val job = scope.launch { kotlinx.coroutines.delay(350); while (true) { cb(); kotlinx.coroutines.delay(60) } }
+                    tryAwaitRelease()
+                    job.cancel()
+                })
+            },
+        contentAlignment = Alignment.Center
+    ) { Text(label, fontSize = 18.sp, color = Color.White) }
+}
+
+/** उँगली से दबाने वाले बटन: ऊपर-नीचे-बाएँ-दाएँ, बड़ा-छोटा, घुमाओ (दबाए रखो तो बार-बार चलता है) */
+@Composable
+fun NudgePad(onMove: (Float, Float) -> Unit, onSize: (Float) -> Unit, onRot: (Float) -> Unit) {
+    val st = 0.03f
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            RBtn("▲") { onMove(0f, st) }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                RBtn("◀") { onMove(-st, 0f) }
+                Spacer(Modifier.size(46.dp))
+                RBtn("▶") { onMove(st, 0f) }
+            }
+            RBtn("▼") { onMove(0f, -st) }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                RBtn("＋") { onSize(1.03f) }
+                RBtn("－") { onSize(1f / 1.03f) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                RBtn("↺") { onRot(-3f) }
+                RBtn("↻") { onRot(3f) }
+            }
+        }
+        Column {
+            Text("▲▼◀▶ जगह", fontSize = 11.sp)
+            Text("＋－ साइज़", fontSize = 11.sp)
+            Text("↺↻ घुमाओ", fontSize = 11.sp)
+            Text("दबाए रखो = तेज़", fontSize = 11.sp)
+        }
     }
 }
