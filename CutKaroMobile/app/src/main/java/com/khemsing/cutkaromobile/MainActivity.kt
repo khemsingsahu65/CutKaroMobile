@@ -138,7 +138,7 @@ fun natCompare(a: String, b: String): Int {
 data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false, val speed: Float = 1f, val vol: Float = 1f, val zoom: Float = 1f, val rot: Int = 0, val flip: Boolean = false)
 data class Title(val text: String, val startMs: Long, val durMs: Long, val style: Int, val px: Float = -2f, val py: Float = -2f)
 /** वीडियो के ऊपर लगने वाली फोटो / लोगो। x, y: -1..1 (बीच = 0), size: चौड़ाई का हिस्सा */
-data class Pic(val uri: Uri, val name: String, val startMs: Long, val durMs: Long, val x: Float, val y: Float, val size: Float)
+data class Pic(val uri: Uri, val name: String, val startMs: Long, val durMs: Long, val x: Float, val y: Float, val size: Float, val rot: Float = 0f, val flip: Boolean = false)
 data class Snap(val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>)
 
 /** pos: 0 नीचे-बीच, 1 ऊपर-बीच, 2 नीचे-बायाँ (लोअर थर्ड), 3 बीच */
@@ -277,7 +277,11 @@ class FrameOverlay(private val titles: List<Title>, private val pics: List<Pair<
             val dh = dw * b.height / b.width.toFloat()
             val cx = w * (1f + p.x) / 2f
             val cy = h * (1f - p.y) / 2f
+            cv.save()
+            if (p.rot != 0f) cv.rotate(p.rot, cx, cy)
+            if (p.flip) cv.scale(-1f, 1f, cx, cy)
             cv.drawBitmap(b, null, RectF(cx - dw / 2, cy - dh / 2, cx + dw / 2, cy + dh / 2), pp)
+            cv.restore()
         }
         for (i in at) drawTitle(cv, titles[i])
         lastKey = key
@@ -2549,29 +2553,26 @@ fun Editor(speak: (String) -> Unit) {
                     if (posMs >= p.startMs && posMs < p.startMs + p.durMs) {
                         val b = previewBmps[p.uri.toString()]
                         if (b != null) {
-                            val pw = bw * p.size
-                            val ph = pw * b.height / b.width.toFloat()
-                            Image(
-                                b.asImageBitmap(), null,
-                                Modifier.align(Alignment.TopStart)
-                                    .offset(x = bw * (1f + p.x) / 2f - pw / 2f, y = bh * (1f - p.y) / 2f - ph / 2f)
-                                    .width(pw)
-                                    .pointerInput(pi) {
-                                        detectTransformGestures { _, pan, zoom, _ ->
-                                            val cur = pics.getOrNull(pi) ?: return@detectTransformGestures
-                                            picSel = pi
-                                            pics = pics.toMutableList().also {
-                                                it[pi] = cur.copy(
-                                                    x = (cur.x + pan.x / bwPx * 2f).coerceIn(-1f, 1f),
-                                                    y = (cur.y - pan.y / bhPx * 2f).coerceIn(-1f, 1f),
-                                                    size = (cur.size * zoom).coerceIn(0.05f, 1f)
-                                                )
-                                            }
-                                        }
-                                    },
-                                contentScale = ContentScale.Fit
-                            )
+                            PicBox(p, b, bw, bh, pi == picSel, { picSel = pi }) { n ->
+                                pics = pics.toMutableList().also { l -> if (pi in l.indices) l[pi] = n }
+                            }
                         }
+                    }
+                }
+                pics.getOrNull(picSel)?.let { sp ->
+                    if (posMs >= sp.startMs && posMs < sp.startMs + sp.durMs) {
+                        PicToolbar(
+                            Modifier.align(Alignment.TopCenter).padding(top = 4.dp),
+                            onDup = {
+                                pics = pics + sp.copy(x = (sp.x + 0.1f).coerceAtMost(1f), y = (sp.y - 0.1f).coerceAtLeast(-1f))
+                                picSel = pics.size - 1
+                            },
+                            onFlip = { pics = pics.toMutableList().also { it[picSel] = sp.copy(flip = !sp.flip) } },
+                            onDelete = {
+                                pics = pics.toMutableList().also { it.removeAt(picSel) }
+                                picSel = if (pics.isEmpty()) -1 else minOf(picSel, pics.lastIndex)
+                            }
+                        )
                     }
                 }
                 // टाइटल
@@ -2643,15 +2644,16 @@ fun Editor(speak: (String) -> Unit) {
         Spacer(Modifier.height(4.dp))
 
         // ---- Multi Timeline ----
-        val tlH = 84 + (if (pics.isNotEmpty()) 28 else 0) + (if (titles.isNotEmpty()) 28 else 0) + (if (music != null) 28 else 0) + (if (voice != null) 28 else 0) + (if (sfxList.isNotEmpty()) 28 else 0)
+        val tlH = 84 + (minOf(pics.size, 4) * 28) + (if (titles.isNotEmpty()) 28 else 0) + (if (music != null) 28 else 0) + (if (voice != null) 28 else 0) + (if (sfxList.isNotEmpty()) 28 else 0)
         Part {
         BoxWithConstraints(Modifier.fillMaxWidth().height(tlH.dp).background(Color(0xFF0D1B2A))) {
             val half = maxWidth / 2
             Column(Modifier.horizontalScroll(scroll).padding(start = half, end = half)) {
                 // ऊपर: फोटो / लोगो की पट्टी
-                if (pics.isNotEmpty()) {
+                pics.forEachIndexed { i, p ->
+                    if (i < 4) {
                     Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
-                        pics.forEachIndexed { i, p ->
+                        run {
                             Box(
                                 Modifier.offset(x = (p.startMs / 1000f * DP_PER_SEC).dp)
                                     .width((p.durMs / 1000f * DP_PER_SEC).dp)
@@ -2659,6 +2661,17 @@ fun Editor(speak: (String) -> Unit) {
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (i == picSel) Color(0xFFFFA000) else Color(0xFFEF6C00))
                                     .clickable { picSel = i; panel = "ovl" }
+                                    .pointerInput(i) {
+                                        detectHorizontalDragGestures { ch, d ->
+                                            ch.consume()
+                                            picSel = i
+                                            val cur = pics.getOrNull(i) ?: return@detectHorizontalDragGestures
+                                            val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
+                                            pics = pics.toMutableList().also {
+                                                it[i] = cur.copy(startMs = (cur.startMs + dMs).coerceIn(0L, maxOf(totalMs - cur.durMs, 0L)))
+                                            }
+                                        }
+                                    }
                             ) {
                                 Text("🖼 ${p.name}", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                     fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
@@ -2679,6 +2692,7 @@ fun Editor(speak: (String) -> Unit) {
                                 ) { Text("⋮", fontSize = 12.sp, color = Color.Black) }
                             }
                         }
+                    }
                     }
                 }
                 Row(Modifier.height(80.dp)) {
@@ -2843,7 +2857,7 @@ fun Editor(speak: (String) -> Unit) {
                 }
             }
             Column(Modifier.align(Alignment.TopStart).width(30.dp).background(Color(0xE60D1B2A))) {
-                if (pics.isNotEmpty()) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🖼", fontSize = 14.sp) }
+                repeat(minOf(pics.size, 4)) { Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🖼", fontSize = 14.sp) } }
                 Box(Modifier.height(80.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🎞", fontSize = 16.sp) }
                 if (titles.isNotEmpty()) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🅣", fontSize = 14.sp) }
                 if (music != null) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🎵", fontSize = 14.sp) }
