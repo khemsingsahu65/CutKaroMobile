@@ -1807,9 +1807,21 @@ fun Editor(speak: (String) -> Unit) {
     var effUsed by remember { mutableStateOf(false) }
     LaunchedEffect(chromaOn, chromaKeySel, chromaSim, bgSel, lookSel, lookK) {
         try {
+            delay(250)
             val pe = (if (chromaOn) listOf<Effect>(chromaEffect()) else listOf<Effect>()) + lookEffects(lookSel, lookK)
-            if (pe.isNotEmpty()) { player.setVideoEffects(pe); effUsed = true }
-            else if (effUsed) { player.setVideoEffects(listOf<Effect>()); effUsed = false }
+            var changed = false
+            if (pe.isNotEmpty()) { player.setVideoEffects(pe); effUsed = true; changed = true }
+            else if (effUsed) { player.setVideoEffects(listOf<Effect>()); effUsed = false; changed = true }
+            if (changed && player.mediaItemCount > 0) {
+                // ExoPlayer नए effects तभी लगाता है जब video दोबारा लोड हो
+                val idx = player.currentMediaItemIndex
+                val pos = player.currentPosition
+                val was = player.playWhenReady
+                val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+                player.setMediaItems(items, idx, pos)
+                player.prepare()
+                player.playWhenReady = was
+            }
         } catch (e: Throwable) {
             status = "ग्रीन स्क्रीन preview नहीं चला: ${e.javaClass.simpleName}"
         }
@@ -2641,7 +2653,7 @@ fun Editor(speak: (String) -> Unit) {
         Spacer(Modifier.height(4.dp))
 
         // ---- Multi Timeline ----
-        val tlH = 84 + (minOf(pics.size, 4) * 28) + (if (titles.isNotEmpty()) 28 else 0) + (if (music != null) 28 else 0) + (if (voice != null) 28 else 0) + (if (sfxList.isNotEmpty()) 28 else 0)
+        val tlH = 84 + (minOf(pics.size, 4) * 28) + (if (pip.uri != null) 28 else 0) + (if (titles.isNotEmpty()) 28 else 0) + (if (music != null) 28 else 0) + (if (voice != null) 28 else 0) + (if (sfxList.isNotEmpty()) 28 else 0)
         Part {
         BoxWithConstraints(Modifier.fillMaxWidth().height(tlH.dp).background(Color(0xFF0D1B2A))) {
             val half = maxWidth / 2
@@ -2690,6 +2702,29 @@ fun Editor(speak: (String) -> Unit) {
                             }
                         }
                     }
+                    }
+                }
+                if (pip.uri != null) {
+                    Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
+                        Box(
+                            Modifier.offset(x = (pip.startMs / 1000f * DP_PER_SEC).dp)
+                                .width((minOf(pip.durMs, maxOf(totalMs - pip.startMs, 500L)) / 1000f * DP_PER_SEC).dp)
+                                .fillMaxHeight().padding(2.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (pip.sel) Color(0xFF00BFA5) else Color(0xFF00897B))
+                                .clickable { pip.sel = true; panel = "pip" }
+                                .pointerInput(Unit) {
+                                    detectHorizontalDragGestures { ch, d ->
+                                        ch.consume()
+                                        pip.sel = true
+                                        val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
+                                        pip.startMs = (pip.startMs + dMs).coerceIn(0L, maxOf(totalMs - 500L, 0L))
+                                    }
+                                }
+                        ) {
+                            Text("🪟 ${pip.name}", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
+                        }
                     }
                 }
                 Row(Modifier.height(80.dp)) {
@@ -2855,6 +2890,7 @@ fun Editor(speak: (String) -> Unit) {
             }
             Column(Modifier.align(Alignment.TopStart).width(30.dp).background(Color(0xE60D1B2A))) {
                 repeat(minOf(pics.size, 4)) { Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🖼", fontSize = 14.sp) } }
+                if (pip.uri != null) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🪟", fontSize = 14.sp) }
                 Box(Modifier.height(80.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🎞", fontSize = 16.sp) }
                 if (titles.isNotEmpty()) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🅣", fontSize = 14.sp) }
                 if (music != null) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🎵", fontSize = 14.sp) }
@@ -3518,7 +3554,7 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(6.dp))
                         Text("टिप: पहले आवाज़ रिकॉर्ड और साफ़ करो, फिर संगीत तैयार करो, ताकि ducking सही बैठे।", fontSize = 11.sp)
                     }
-                    "pip" -> Part { PipPanel(pip, ctx) { status = it } }
+                    "pip" -> Part { PipPanel(pip, ctx, totalMs, posMs) { status = it } }
                     "stk" -> Part { StickerPanel(ctx) { f, em -> pics = pics + Pic(Uri.fromFile(f), em, posMs, 3000L, 0f, 0f, 0.25f); picSel = pics.size - 1; status = "स्टिकर जुड़ गया — preview में उँगली से हिलाओ" } }
                     "chroma" -> Part {
                         Text("🟩 ग्रीन स्क्रीन हटाओ (Chroma key)", style = MaterialTheme.typography.titleSmall)
@@ -3801,6 +3837,7 @@ fun Editor(speak: (String) -> Unit) {
                     }
                     "ovl" -> {
                         ToolBtn("🖼", "फोटो/लोगो", panel == "ovl") { pn("ovl") }
+                        ToolBtn("🪟", "वीडियो ओवरले", panel == "pip") { pn("pip") }
                         ToolBtn("😀", "स्टिकर", panel == "stk") { pn("stk") }
                     }
                     "text" -> {
