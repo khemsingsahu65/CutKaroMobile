@@ -20,9 +20,9 @@ import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 
-val decoLetterNames = listOf("बंद", "पतली पट्टी", "सिनेमा 2.39:1")
-val decoVigNames = listOf("बंद", "हल्का", "गहरा")
-val decoBorderNames = listOf("बंद", "⚪ सफ़ेद", "⚫ काला", "🟡 सुनहरा")
+val decoLetterNames = listOf("Off", "Thin bars", "Cinema 2.39:1")
+val decoVigNames = listOf("Off", "Light", "Strong")
+val decoBorderNames = listOf("Off", "⚪ White", "⚫ Black", "🟡 Golden")
 private val decoVigAlpha = floatArrayOf(0f, 0.5f, 0.85f)
 private val decoBorderColor = intArrayOf(0, 0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0xFFFFC107.toInt())
 
@@ -110,15 +110,15 @@ fun DecoPreview(letter: Int, vig: Int, border: Int, modifier: Modifier) {
 
 @Composable
 fun DecoPanel(letter: Int, vig: Int, border: Int, onLetter: (Int) -> Unit, onVig: (Int) -> Unit, onBorder: (Int) -> Unit) {
-    Text("🎬 सिनेमा लुक / बॉर्डर", style = MaterialTheme.typography.titleSmall)
-    Text("पट्टी, किनारे का अँधेरा (vignette) और रंगीन फ्रेम से video फ़िल्मी दिखता है। preview और export दोनों में लगता है।", fontSize = 11.sp)
+    Text("🎬 Cinema look / Border", style = MaterialTheme.typography.titleSmall)
+    Text("Bars, dark edges (vignette) and a colored frame make the video look cinematic. Applied in both preview and export.", fontSize = 11.sp)
     Spacer(Modifier.height(6.dp))
-    Text("🎞 ऊपर-नीचे काली पट्टी (letterbox)", fontSize = 12.sp)
+    Text("🎞 Black bars top and bottom (letterbox)", fontSize = 12.sp)
     ChipRow(decoLetterNames, letter, onLetter)
     Spacer(Modifier.height(4.dp))
-    Text("🌑 किनारों का अँधेरा (vignette)", fontSize = 12.sp)
+    Text("🌑 Dark edges (vignette)", fontSize = 12.sp)
     ChipRow(decoVigNames, vig, onVig)
     Spacer(Modifier.height(4.dp))
-    Text("🖼 बॉर्डर (फ्रेम)", fontSize = 12.sp)
+    Text("🖼 Border (frame)", fontSize = 12.sp)
     ChipRow(decoBorderNames, border, onBorder)
 }

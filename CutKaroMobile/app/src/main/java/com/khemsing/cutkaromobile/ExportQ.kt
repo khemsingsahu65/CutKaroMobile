@@ -14,7 +14,7 @@ import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 
-val qualityNames = listOf("अपने आप", "कम (छोटी फ़ाइल)", "मध्यम", "उच्च", "सबसे बढ़िया")
+val qualityNames = listOf("Auto", "Low (small file)", "Medium", "High", "Best")
 val qualityMbps = intArrayOf(0, 4, 8, 16, 30)
 
 /** आख़िरी बार सेव हुई video का पता (share के लिए) */
@@ -40,7 +40,7 @@ fun shareLast(ctx: Context): Boolean {
         i.type = "video/mp4"
         i.putExtra(Intent.EXTRA_STREAM, u)
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val ch = Intent.createChooser(i, "Video share करो")
+        val ch = Intent.createChooser(i, "Share video")
         ch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ctx.startActivity(ch)
         true
@@ -50,8 +50,8 @@ fun shareLast(ctx: Context): Boolean {
 @Composable
 fun ExportExtras(q: Int, onQ: (Int) -> Unit, ctx: Context, canShare: Boolean, onNoShare: () -> Unit) {
     Spacer(Modifier.height(6.dp))
-    Text("🎚 Quality (बड़ा नंबर = बड़ी फ़ाइल, साफ़ तस्वीर)", fontSize = 12.sp)
+    Text("🎚 Quality (bigger number = bigger file, clearer picture)", fontSize = 12.sp)
     ChipRow(qualityNames, q, onQ)
     Spacer(Modifier.height(6.dp))
-    OutlinedButton(onClick = { if (!shareLast(ctx)) onNoShare() }, enabled = canShare) { Text("📤 आख़िरी video share करो (WhatsApp / YouTube…)", fontSize = 12.sp) }
+    OutlinedButton(onClick = { if (!shareLast(ctx)) onNoShare() }, enabled = canShare) { Text("📤 Share the last video (WhatsApp / YouTube…)", fontSize = 12.sp) }
 }

@@ -145,22 +145,22 @@ data class Snap(val clips: List<Clip>, val titles: List<Title>, val pics: List<P
 class TStyle(val name: String, val fg: Int, val bg: Int, val sizePx: Int, val bold: Boolean, val pos: Int, val outline: Boolean = false)
 
 val styles = listOf(
-    TStyle("सबटाइटल", 0xFFFFFFFF.toInt(), 0xAA000000.toInt(), 54, false, 0),
-    TStyle("YouTube पीला", 0xFFFFEB3B.toInt(), 0xCC000000.toInt(), 60, true, 0),
-    TStyle("बड़ी हेडलाइन", 0xFFFFFFFF.toInt(), 0xDDD50000.toInt(), 84, true, 1),
-    TStyle("लोअर थर्ड", 0xFFFFFFFF.toInt(), 0xDDFF6F00.toInt(), 52, true, 2),
-    TStyle("सुनहरा", 0xFFFFD54F.toInt(), 0x99000000.toInt(), 76, true, 3),
-    TStyle("आउटलाइन", 0xFFFFFFFF.toInt(), 0x00000000, 64, true, 0, true),
-    TStyle("इमोजी बड़ा", 0xFFFFFFFF.toInt(), 0x00000000, 220, false, 3)
+    TStyle("Subtitle", 0xFFFFFFFF.toInt(), 0xAA000000.toInt(), 54, false, 0),
+    TStyle("YouTube Yellow", 0xFFFFEB3B.toInt(), 0xCC000000.toInt(), 60, true, 0),
+    TStyle("Big Headline", 0xFFFFFFFF.toInt(), 0xDDD50000.toInt(), 84, true, 1),
+    TStyle("Lower Third", 0xFFFFFFFF.toInt(), 0xDDFF6F00.toInt(), 52, true, 2),
+    TStyle("Golden", 0xFFFFD54F.toInt(), 0x99000000.toInt(), 76, true, 3),
+    TStyle("Outline", 0xFFFFFFFF.toInt(), 0x00000000, 64, true, 0, true),
+    TStyle("Big Emoji", 0xFFFFFFFF.toInt(), 0x00000000, 220, false, 3)
 )
 val emojis = listOf("👍", "🔔", "❤️", "🔥", "🙏", "🕉️", "😍", "⭐", "🎉", "🚩")
-val voicePitchLabels = listOf("बहुत भारी", "भारी आवाज़", "सामान्य", "पतली आवाज़", "बहुत पतली", "चिपमंक")
+val voicePitchLabels = listOf("Very Deep", "Deep Voice", "Normal", "Thin Voice", "Very Thin", "Chipmunk")
 val voicePitchValues = listOf(0.65f, 0.8f, 1f, 1.25f, 1.5f, 1.8f)
-val echoLabels = listOf("हल्की गूंज", "कमरा (Room)", "हॉल (Reverb)", "गहरी गूंज")
-val fadeOpts = listOf("बंद", "0.5 सेकंड", "1 सेकंड", "2 सेकंड")
+val echoLabels = listOf("Light Echo", "Room", "Hall (Reverb)", "Deep Echo")
+val fadeOpts = listOf("Off", "0.5 sec", "1 sec", "2 sec")
 val fadeMs = listOf(0L, 500L, 1000L, 2000L)
 val looks = looks13
-val formats = listOf("मूल", "16:9 YouTube", "9:16 Shorts", "1:1 चौकोर")
+val formats = listOf("Original", "16:9 YouTube", "9:16 Shorts", "1:1 Square")
 
 fun srcLen(c: Clip): Long = c.endMs - c.startMs
 fun lenOf(c: Clip): Long = (srcLen(c) / c.speed).toLong()
@@ -425,7 +425,7 @@ class VoiceRec {
 data class W(val t: String, val s: Long, val e: Long)
 
 val voskNames = listOf("vosk-model-small-hi-0.22", "vosk-model-small-en-in-0.4")
-val voskLabels = listOf("हिंदी (42 MB)", "English India (36 MB)")
+val voskLabels = listOf("Hindi (42 MB)", "English India (36 MB)")
 
 fun voskDir(ctx: Context, name: String) = File(ctx.filesDir, "vosk/$name")
 fun voskReady(ctx: Context, name: String) = File(voskDir(ctx, name), ".done").exists()
@@ -1007,7 +1007,7 @@ fun wavPeaks(f: File, n: Int): FloatArray {
 }
 
 // ---- साउंड इफ़ेक्ट (कोड से बनी आवाज़ें, 22050 Hz mono) ----
-val sfxNames = listOf("व्हूश", "डिंग", "पॉप", "बूम", "क्लिक")
+val sfxNames = listOf("Whoosh", "Ding", "Pop", "Boom", "Click")
 const val SFX_RATE = 22050
 
 fun synthSfx(kind: Int): ShortArray {
@@ -1391,24 +1391,24 @@ fun Text(
 // ===================== बैकग्राउंड =====================
 class BgPreset(val name: String, val c1: Int, val c2: Int)
 val bgPresets = listOf(
-    BgPreset("काला", 0xFF000000.toInt(), 0xFF000000.toInt()),
-    BgPreset("सफ़ेद", 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt()),
-    BgPreset("हरा", 0xFF00B140.toInt(), 0xFF00B140.toInt()),
-    BgPreset("नीला", 0xFF1565C0.toInt(), 0xFF1565C0.toInt()),
-    BgPreset("लाल", 0xFFC62828.toInt(), 0xFFC62828.toInt()),
-    BgPreset("पीला", 0xFFFDD835.toInt(), 0xFFFDD835.toInt()),
-    BgPreset("भगवा", 0xFFFF6F00.toInt(), 0xFFFF6F00.toInt()),
-    BgPreset("ग्रे", 0xFF455A64.toInt(), 0xFF455A64.toInt()),
-    BgPreset("सूर्यास्त", 0xFFFF5F6D.toInt(), 0xFFFFC371.toInt()),
-    BgPreset("समुद्र", 0xFF2193B0.toInt(), 0xFF6DD5ED.toInt()),
-    BgPreset("जामुनी", 0xFF8E2DE2.toInt(), 0xFF4A00E0.toInt()),
-    BgPreset("नियॉन", 0xFFFF00CC.toInt(), 0xFF333399.toInt()),
-    BgPreset("रात", 0xFF0F2027.toInt(), 0xFF2C5364.toInt()),
-    BgPreset("जंगल", 0xFF134E5E.toInt(), 0xFF71B280.toInt()),
-    BgPreset("सोना", 0xFFF7971E.toInt(), 0xFFFFD200.toInt()),
-    BgPreset("गुलाबी", 0xFFEE9CA7.toInt(), 0xFFFFDDE1.toInt())
+    BgPreset("Black", 0xFF000000.toInt(), 0xFF000000.toInt()),
+    BgPreset("White", 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt()),
+    BgPreset("Green", 0xFF00B140.toInt(), 0xFF00B140.toInt()),
+    BgPreset("Blue", 0xFF1565C0.toInt(), 0xFF1565C0.toInt()),
+    BgPreset("Red", 0xFFC62828.toInt(), 0xFFC62828.toInt()),
+    BgPreset("Yellow", 0xFFFDD835.toInt(), 0xFFFDD835.toInt()),
+    BgPreset("Saffron", 0xFFFF6F00.toInt(), 0xFFFF6F00.toInt()),
+    BgPreset("Grey", 0xFF455A64.toInt(), 0xFF455A64.toInt()),
+    BgPreset("Sunset", 0xFFFF5F6D.toInt(), 0xFFFFC371.toInt()),
+    BgPreset("Ocean", 0xFF2193B0.toInt(), 0xFF6DD5ED.toInt()),
+    BgPreset("Purple", 0xFF8E2DE2.toInt(), 0xFF4A00E0.toInt()),
+    BgPreset("Neon", 0xFFFF00CC.toInt(), 0xFF333399.toInt()),
+    BgPreset("Night", 0xFF0F2027.toInt(), 0xFF2C5364.toInt()),
+    BgPreset("Forest", 0xFF134E5E.toInt(), 0xFF71B280.toInt()),
+    BgPreset("Gold", 0xFFF7971E.toInt(), 0xFFFFD200.toInt()),
+    BgPreset("Pink", 0xFFEE9CA7.toInt(), 0xFFFFDDE1.toInt())
 )
-val resOpts = listOf("मूल (जैसा है)", "480p", "720p HD", "1080p Full HD", "1440p 2K", "2160p 4K")
+val resOpts = listOf("Original (as is)", "480p", "720p HD", "1080p Full HD", "1440p 2K", "2160p 4K")
 val resVals = listOf(0, 480, 720, 1080, 1440, 2160)
 
 /** video की जगह (hole) frame के अंदर: [l,t,r,b] */
@@ -1803,6 +1803,8 @@ fun Editor(speak: (String) -> Unit) {
     var fadeInSel by remember { mutableIntStateOf(0) }
     var transSel by remember { mutableIntStateOf(0) }
     var decoLetter by remember { mutableIntStateOf(0) }
+    var drawOpen by remember { mutableStateOf(false) }
+    var drawFrame by remember { mutableStateOf<Bitmap?>(null) }
     var decoVig by remember { mutableIntStateOf(0) }
     var decoBorder by remember { mutableIntStateOf(0) }
     var fadeOutSel by remember { mutableIntStateOf(0) }
@@ -1832,7 +1834,7 @@ fun Editor(speak: (String) -> Unit) {
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Throwable) {
-            status = "preview effect नहीं चला: ${e.javaClass.simpleName}"
+            status = "Preview effect failed: ${e.javaClass.simpleName}"
         }
     }
     val musicPlayer = remember { ExoPlayer.Builder(ctx).build() }
@@ -1906,7 +1908,7 @@ fun Editor(speak: (String) -> Unit) {
             keepAccess(ctx, u)
             scope.launch {
                 val b = withContext(Dispatchers.Default) { decodeBitmap(ctx, u, 1080) }
-                if (b != null) { bgImg = b; bgSel = -1 } else status = "फोटो खुली नहीं"
+                if (b != null) { bgImg = b; bgSel = -1 } else status = "Could not open the photo"
             }
         }
     }
@@ -1941,7 +1943,7 @@ fun Editor(speak: (String) -> Unit) {
             if (side <= 740) continue
             val outF = File(ctx.cacheDir, "proxy_${key.hashCode()}_${c.durMs}.mp4")
             if (outF.exists() && outF.length() > 10000) { proxies[key] = Uri.fromFile(outF); continue }
-            status = "⚡ बड़ा video (${side}p) मिला — स्मूद edit के लिए हल्का copy बन रहा है… (Export असली quality में ही होगा)"
+            status = "⚡ Big video (${side}p) found — making a light copy for smooth editing… (Export will still use the original quality)"
             val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
             val tmp = File(ctx.cacheDir, "proxy_tmp.mp4").also { it.delete() }
             val trf = Transformer.Builder(ctx).addListener(object : Transformer.Listener {
@@ -1957,12 +1959,12 @@ fun Editor(speak: (String) -> Unit) {
                 if (ok && tmp.exists() && tmp.length() > 10000) {
                     tmp.renameTo(outF)
                     proxies[key] = Uri.fromFile(outF)
-                    status = "✅ स्मूद copy तैयार — अब edit तेज़ चलेगा"
-                } else status = "स्मूद copy नहीं बन पाई, असली video से ही चलेगा"
+                    status = "✅ Smooth copy ready — editing will be fast now"
+                } else status = "Could not make a smooth copy, using the original video"
             } catch (e: kotlinx.coroutines.CancellationException) {
                 trf.cancel(); throw e
             } catch (e: Throwable) {
-                status = "स्मूद copy नहीं बन पाई: ${e.javaClass.simpleName}"
+                status = "Could not make a smooth copy: ${e.javaClass.simpleName}"
             }
         }
     }
@@ -2070,15 +2072,15 @@ fun Editor(speak: (String) -> Unit) {
     }
 
     fun startRec() {
-        if (clips.isEmpty()) { status = "पहले वीडियो जोड़ो"; return }
+        if (clips.isEmpty()) { status = "Add a video first"; return }
         try {
             recStartMs = posNow
             recorder.start(File(ctx.cacheDir, "voice.pcm"))
             recording = true
             player.play()
-            status = "🎙 रिकॉर्ड हो रहा है… बोलो"
+            status = "🎙 Recording… speak now"
         } catch (e: Exception) {
-            status = "माइक चालू नहीं हो पाया: ${e.message}"
+            status = "Could not start the mic: ${e.message}"
         }
     }
     fun stopRec() {
@@ -2095,7 +2097,7 @@ fun Editor(speak: (String) -> Unit) {
             }
             voice?.delete()
             voice = f; voiceStart = startAt; voiceDur = dur; voiceVer++
-            status = "आवाज़ जुड़ गई ✓ (${dur / 1000} सेकंड)"
+            status = "Voice added ✓ (${dur / 1000} sec)"
         }
     }
     val recognizer = remember {
@@ -2149,23 +2151,23 @@ fun Editor(speak: (String) -> Unit) {
         onDispose { capOn = false; try { recognizer?.destroy() } catch (_: Exception) {} }
     }
     fun startCap() {
-        if (recognizer == null) { status = "इस फ़ोन में Google की speech service नहीं मिली"; return }
-        if (clips.isEmpty()) { status = "पहले वीडियो जोड़ो"; return }
-        if (recording) { status = "पहले आवाज़ की रिकॉर्डिंग रोको"; return }
+        if (recognizer == null) { status = "Google speech service not found on this phone"; return }
+        if (clips.isEmpty()) { status = "Add a video first"; return }
+        if (recording) { status = "Stop the voice recording first"; return }
         capOn = true; capLive = ""; capBegin = -1L; capEnd = -1L
         player.play()
         capListen()
-        status = "🗣 सुन रहा हूँ… बोलो"
+        status = "🗣 Listening… speak now"
     }
     fun stopCap() {
         capOn = false
         try { recognizer?.stopListening(); recognizer?.cancel() } catch (_: Exception) {}
         player.pause()
         capLive = ""
-        status = "कैप्शन टाइमलाइन में जुड़ गए ✓"
+        status = "Captions added to the timeline ✓"
     }
     val capPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) startCap() else status = "माइक की अनुमति दो, तभी कैप्शन बनेंगे"
+        if (ok) startCap() else status = "Allow the mic permission, then captions can be made"
     }
     fun downloadModelNow() {
         if (autoBusy) return
@@ -2173,10 +2175,10 @@ fun Editor(speak: (String) -> Unit) {
         val nm = voskNames[autoModel]
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { downloadVosk(ctx, nm) { pc -> status = "model डाउनलोड हो रहा है… $pc%" } }
-                status = "model तैयार ✓ (अब इंटरनेट के बिना भी चलेगा)"
+                withContext(Dispatchers.IO) { downloadVosk(ctx, nm) { pc -> status = "Downloading model… $pc%" } }
+                status = "Model ready ✓ (works offline from now on)"
             } catch (e: Exception) {
-                status = "डाउनलोड नहीं हुआ (इंटरनेट देखो): ${e.message}"
+                status = "Download failed (check internet): ${e.message}"
             }
             modelTick++
             autoBusy = false
@@ -2185,16 +2187,16 @@ fun Editor(speak: (String) -> Unit) {
     fun autoCaptionNow() {
         if (autoBusy) return
         val nm = voskNames[autoModel]
-        if (!voskReady(ctx, nm)) { status = "पहले model डाउनलोड करो"; return }
-        if (clips.isEmpty()) { status = "पहले वीडियो जोड़ो"; return }
-        if (autoSrc == 0 && (voice == null || recording)) { status = "पहले 🎙 आवाज़ रिकॉर्ड करो"; return }
+        if (!voskReady(ctx, nm)) { status = "Download the model first"; return }
+        if (clips.isEmpty()) { status = "Add a video first"; return }
+        if (autoSrc == 0 && (voice == null || recording)) { status = "Record your 🎙 voice first"; return }
         val clipsSnap = clips
         val selSnap = sel
         val voiceSnap = voice
         val chunkMode = capChunk
         val styleSnap = capStyle
         autoBusy = true
-        status = "🤖 आवाज़ पहचान रही है… रुको (लंबे video में कुछ मिनट लग सकते हैं)"
+        status = "🤖 Recognizing speech… please wait (long videos can take a few minutes)"
         scope.launch {
             try {
                 val made = withContext(Dispatchers.Default) {
@@ -2219,7 +2221,7 @@ fun Editor(speak: (String) -> Unit) {
                     } finally { model.close() }
                     res
                 }
-                if (made.isEmpty()) status = "कोई आवाज़ पहचान में नहीं आई (आवाज़ साफ़ है? सही भाषा चुनी?)"
+                if (made.isEmpty()) status = "No speech recognized (is the audio clear? right language selected?)"
                 else {
                     val add = made.mapIndexed { i, w ->
                         val nextS = made.getOrNull(i + 1)?.s ?: Long.MAX_VALUE
@@ -2227,23 +2229,23 @@ fun Editor(speak: (String) -> Unit) {
                         Title(w.t, w.s, maxOf(end - w.s, 400L), styleSnap)
                     }
                     titles = titles + add
-                    status = "✅ ${add.size} कैप्शन बन गए। 🅣 टाइटल में देखो / सुधारो"
+                    status = "✅ ${add.size} captions created. Check / fix them in 🅣 Text"
                 }
             } catch (e: Throwable) {
-                status = "कैप्शन नहीं बन पाए: ${e.message}"
+                status = "Could not make captions: ${e.message}"
             }
             autoBusy = false
         }
     }
     val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) startRec() else status = "माइक की अनुमति दो, तभी रिकॉर्ड होगा"
+        if (ok) startRec() else status = "Allow the mic permission, then recording can start"
     }
 
     fun doExport() {
         if (clips.isEmpty() || exporting) return
         player.pause()
         musicPlayer.pause(); voicePlayer.pause(); sfxPlayer.pause()
-        exporting = true; progress = 0f; status = "Export चल रहा है…"
+        exporting = true; progress = 0f; status = "Exporting…"
         scope.launch {
             try {
                 val imgs = withContext(Dispatchers.Default) {
@@ -2349,12 +2351,12 @@ fun Editor(speak: (String) -> Unit) {
                         exporting = false
                         val ok = saveToMovies(ctx, out)
                         shareTick++
-                        status = if (ok) "हो गया! Movies/CutKaro में सेव है" else "सेव नहीं हो पाया"
-                        speak("Khemsing Sahu ji, aapka video export ho gaya hai")
+                        status = if (ok) "Done! Saved in Movies/CutKaro" else "Could not save"
+                        speak("Khemsing Sahu ji, your video has been exported")
                     }
                     override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                         exporting = false
-                        status = "Export में गड़बड़: ${exportException.errorCodeName}"
+                        status = "Export error: ${exportException.errorCodeName}"
                     }
                 }).build()
                 tr.start(comp, out.absolutePath)
@@ -2369,7 +2371,7 @@ fun Editor(speak: (String) -> Unit) {
                 })
             } catch (e: Exception) {
                 exporting = false
-                status = "Export शुरू नहीं हो पाया: ${e.javaClass.simpleName}"
+                status = "Could not start export: ${e.javaClass.simpleName}"
             }
         }
     }
@@ -2377,47 +2379,47 @@ fun Editor(speak: (String) -> Unit) {
     if (autoDlg) {
         AlertDialog(
             onDismissRequest = { autoDlg = false },
-            title = { Text("⚡ Auto YouTube टाइटल") },
+            title = { Text("⚡ Auto YouTube Titles") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("सिर्फ़ दो नाम लिखो, बाक़ी तीनों टाइटल अपने आप लग जाएँगे:\n• शुरू में बड़ी हेडलाइन (video का नाम)\n• 4 सेकंड पर चैनल का नाम\n• आख़िर में 👍 लाइक और 🔔 सब्सक्राइब", fontSize = 12.sp)
+                    Text("Just type two names and the other three titles are added automatically:\n• Big headline at the start (video name)\n• Channel name at 4 seconds\n• 👍 Like and 🔔 Subscribe at the end", fontSize = 12.sp)
                     Spacer(Modifier.height(6.dp))
                     OutlinedTextField(value = autoName, onValueChange = { autoName = it },
-                        label = { Text("वीडियो का नाम") }, modifier = Modifier.fillMaxWidth())
+                        label = { Text("Video name") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = autoChan, onValueChange = { autoChan = it },
-                        label = { Text("चैनल का नाम") }, modifier = Modifier.fillMaxWidth())
+                        label = { Text("Channel name") }, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val nm = autoName.trim().ifEmpty { "वीडियो का नाम" }
-                    val ch = autoChan.trim().ifEmpty { "चैनल का नाम" }
+                    val nm = autoName.trim().ifEmpty { "Video name" }
+                    val ch = autoChan.trim().ifEmpty { "Channel name" }
                     val l = mutableListOf<Title>()
                     l.add(Title(nm, 0, 3000, 2))
                     l.add(Title(ch, minOf(4000L, maxOf(totalMs - 1000, 0)), 4000, 3))
-                    l.add(Title("👍 लाइक करें  🔔 $ch को सब्सक्राइब करें", maxOf(totalMs - 5000, 0), 4500, 1))
+                    l.add(Title("👍 Like  🔔 Subscribe to $ch", maxOf(totalMs - 5000, 0), 4500, 1))
                     titles = titles + l
                     autoDlg = false
-                }) { Text("लगाओ") }
+                }) { Text("Apply") }
             },
-            dismissButton = { TextButton(onClick = { autoDlg = false }) { Text("रद्द") } }
+            dismissButton = { TextButton(onClick = { autoDlg = false }) { Text("Cancel") } }
         )
     }
     if (subDlg) {
         AlertDialog(
             onDismissRequest = { subDlg = false },
-            title = { Text("📝 सबटाइटल एक साथ") },
+            title = { Text("📝 Many subtitles at once") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("हर लाइन एक सबटाइटल बनेगी। पीली लाइन की जगह से एक-के-बाद-एक लगेंगी।", fontSize = 12.sp)
+                    Text("Each line becomes one subtitle, placed one after another from the yellow line.", fontSize = 12.sp)
                     OutlinedTextField(
                         value = subText, onValueChange = { subText = it },
-                        label = { Text("यहाँ लाइनें लिखो / paste करो") },
+                        label = { Text("Type / paste lines here") },
                         modifier = Modifier.fillMaxWidth().height(180.dp)
                     )
                     Spacer(Modifier.height(6.dp))
-                    Text("हर लाइन कितनी देर दिखे", fontSize = 12.sp)
-                    ChipRow(listOf("2 सेकंड", "3 सेकंड", "4 सेकंड", "5 सेकंड"), subSecSel) { subSecSel = it }
+                    Text("How long each line stays", fontSize = 12.sp)
+                    ChipRow(listOf("2 sec", "3 sec", "4 sec", "5 sec"), subSecSel) { subSecSel = it }
                 }
             },
             confirmButton = {
@@ -2431,9 +2433,9 @@ fun Editor(speak: (String) -> Unit) {
                     }
                     if (add.isNotEmpty()) titles = titles + add
                     subText = ""; subDlg = false
-                }) { Text("जोड़ो") }
+                }) { Text("Add") }
             },
-            dismissButton = { TextButton(onClick = { subDlg = false }) { Text("रद्द") } }
+            dismissButton = { TextButton(onClick = { subDlg = false }) { Text("Cancel") } }
         )
     }
     // ---- टाइटल का dialog ----
@@ -2441,29 +2443,29 @@ fun Editor(speak: (String) -> Unit) {
     if (dl != null) {
         AlertDialog(
             onDismissRequest = { dlg = null },
-            title = { Text("टाइटल") },
+            title = { Text("Title") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(
                         value = dl.text, onValueChange = { dlg = dl.copy(text = it) },
-                        label = { Text("यहाँ लिखो") }, modifier = Modifier.fillMaxWidth()
+                        label = { Text("Type here") }, modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(8.dp))
-                    Text("स्टाइल")
+                    Text("Style")
                     ChipRow(styles.map { it.name }, dl.style) { dlg = dl.copy(style = it) }
                     Spacer(Modifier.height(8.dp))
-                    Text("शुरू: ${fmt(dl.startMs)}")
+                    Text("Start: ${fmt(dl.startMs)}")
                     Slider(
                         value = dl.startMs.toFloat(), valueRange = 0f..maxOf(totalMs, 1000L).toFloat(),
                         onValueChange = { dlg = dl.copy(startMs = it.toLong()) }
                     )
-                    Text("कितनी देर दिखे: ${dl.durMs / 1000} सेकंड")
+                    Text("Shown for: ${dl.durMs / 1000} sec")
                     Slider(
                         value = dl.durMs.toFloat().coerceAtMost(maxOf(totalMs, 2000L).toFloat()),
                         valueRange = 1000f..maxOf(totalMs, 2000L).toFloat(),
                         onValueChange = { dlg = dl.copy(durMs = it.toLong()) }
                     )
-                    OutlinedButton(onClick = { dlg = dl.copy(durMs = maxOf(totalMs - dl.startMs, 1000L)) }) { Text("⇥ वीडियो के अंत तक") }
+                    OutlinedButton(onClick = { dlg = dl.copy(durMs = maxOf(totalMs - dl.startMs, 1000L)) }) { Text("⇥ Until end of video") }
                 }
             },
             confirmButton = {
@@ -2471,14 +2473,14 @@ fun Editor(speak: (String) -> Unit) {
                     val l = titles.toMutableList()
                     if (dlgIdx < 0) l.add(dl) else l[dlgIdx] = dl
                     titles = l; dlg = null
-                }) { Text("ठीक है") }
+                }) { Text("OK") }
             },
             dismissButton = {
                 Row {
                     if (dlgIdx >= 0) TextButton(onClick = {
                         titles = titles.toMutableList().also { it.removeAt(dlgIdx) }; dlg = null
-                    }) { Text("🗑 हटाओ") }
-                    TextButton(onClick = { dlg = null }) { Text("रद्द") }
+                    }) { Text("🗑 Delete") }
+                    TextButton(onClick = { dlg = null }) { Text("Cancel") }
                 }
             }
         )
@@ -2523,6 +2525,14 @@ fun Editor(speak: (String) -> Unit) {
         Spacer(Modifier.height(4.dp))
 
         val ar = when (fmtSel) { 1 -> 16f / 9f; 2 -> 9f / 16f; 3 -> 1f; else -> srcAspect }
+        if (drawOpen) DrawDialog(drawFrame, ar) { f ->
+            drawOpen = false
+            if (f != null) {
+                pics = pics + Pic(Uri.fromFile(f), "✏ Drawing", posMs, 3000L, 0f, 0f, 1f)
+                picSel = pics.size - 1
+                status = "Drawing added — change its time and length from the 🖼 bar"
+            }
+        }
         Part {
         Box(Modifier.fillMaxWidth().height(if (panel.isEmpty()) 250.dp else 180.dp).background(Color.Black).clickable { if (player.isPlaying) player.pause() else player.play() }, contentAlignment = Alignment.Center) {
             BoxWithConstraints(Modifier.fillMaxHeight().aspectRatio(ar).clip(RoundedCornerShape(2.dp))) {
@@ -2778,7 +2788,7 @@ fun Editor(speak: (String) -> Unit) {
                                             if (from in clipsNow.indices && to != from) {
                                                 val l = clipsNow.toMutableList(); l.add(to, l.removeAt(from)); clips = l
                                                 gotoClip(to, l)
-                                                status = "clip ${from + 1} अब ${to + 1} नंबर पर है"
+                                                status = "Clip ${from + 1} is now at position ${to + 1}"
                                             }
                                         },
                                         onDragCancel = { dragI = -1; dragDx = 0f }
@@ -2893,7 +2903,7 @@ fun Editor(speak: (String) -> Unit) {
                                 .fillMaxHeight().padding(2.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF1565C0)).clickable { panel = "audio" }
                         ) {
                             Wave(voicePk, Color(0x99FFFFFF), Modifier.fillMaxSize().padding(vertical = 2.dp))
-                            Text("🎙 आवाज़", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            Text("🎙 Voice", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                 fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
                         }
                     }
@@ -2935,12 +2945,12 @@ fun Editor(speak: (String) -> Unit) {
                         l[sel] = qc.copy(endMs = cut)
                         l.add(sel + 1, qc.copy(startMs = cut))
                         clips = l
-                    } else status = "काटने के लिए पीली लाइन clip के बीच में रखो"
+                    } else status = "Place the yellow line in the middle of the clip to cut"
                 },
                 onDelete = {
                     val l = clips.toMutableList(); l.removeAt(sel); clips = l
                     if (l.isNotEmpty()) gotoClip(minOf(sel, l.lastIndex), l)
-                    status = "clip हटा दी"
+                    status = "Clip deleted"
                 },
                 onCopy = {
                     val l = clips.toMutableList(); l.add(sel + 1, qc.copy()); clips = l
@@ -2958,26 +2968,26 @@ fun Editor(speak: (String) -> Unit) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
                 when (panel) {
                     "add" -> Part {
-                        Text("✚ क्या जोड़ना है?", style = MaterialTheme.typography.titleSmall)
+                        Text("✚ What do you want to add?", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
-                        Button(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🎬 वीडियो जोड़ो (मुख्य टाइमलाइन में)") }
+                        Button(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🎬 Add video (main timeline)") }
                         Spacer(Modifier.height(6.dp))
-                        Button(onClick = { picPicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🖼 फोटो / लोगो लगाओ (वीडियो के ऊपर)") }
+                        Button(onClick = { picPicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🖼 Add photo / logo (on top of video)") }
                         Spacer(Modifier.height(6.dp))
-                        Button(onClick = { musicPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🎵 बैकग्राउंड संगीत जोड़ो (वीडियो के नीचे)") }
+                        Button(onClick = { musicPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🎵 Add background music (under the video)") }
                         Spacer(Modifier.height(6.dp))
                         OutlinedButton(onClick = {
                             player.pause(); clips = emptyList(); titles = emptyList(); pics = emptyList(); picSel = -1; lockedSel = null
-                        }, modifier = Modifier.fillMaxWidth()) { Text("🗑 साफ़ — सब कुछ हटाओ") }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("🗑 Clear — remove everything") }
                         Spacer(Modifier.height(6.dp))
-                        Text("वीडियो के ऊपर वीडियो (PiP) अगले version में आएगा।", fontSize = 11.sp)
+                        Text("Video over video (PiP) will come in the next version.", fontSize = 11.sp)
                     }
                     "cut" -> Part {
                         val c = clips.getOrNull(sel)
-                        Text("✂ कटाई", style = MaterialTheme.typography.titleSmall)
-                        if (c == null) Text("पहले timeline में कोई वीडियो clip चुनो (उस पर टैप करो)।")
+                        Text("✂ Cut", style = MaterialTheme.typography.titleSmall)
+                        if (c == null) Text("First tap a video clip in the timeline to select it.")
                         else {
-                            Text("चुना हुआ: ${sel + 1}. ${c.name}  •  शुरू ${fmt(c.startMs)}  अंत ${fmt(c.endMs)}", fontSize = 12.sp)
+                            Text("Selected: ${sel + 1}. ${c.name}  •  Start ${fmt(c.startMs)}  End ${fmt(c.endMs)}", fontSize = 12.sp)
                             val off = posMs - startIn(clips, sel)
                             Spacer(Modifier.height(4.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2987,19 +2997,19 @@ fun Editor(speak: (String) -> Unit) {
                                         l[sel] = c.copy(startMs = c.startMs + (off * c.speed).toLong())
                                         clips = l
                                         gotoClip(sel, l)
-                                    } else status = "पीली लाइन को clip के बीच में रखो"
-                                }) { Text("◀✂ आगे का हटाओ", fontSize = 12.sp) }
+                                    } else status = "Place the yellow line in the middle of the clip"
+                                }) { Text("◀✂ Cut off the front", fontSize = 12.sp) }
                                 OutlinedButton(onClick = {
                                     if (off > 300 && lenOf(c) - off > 300) {
                                         val l = clips.toMutableList()
                                         l[sel] = c.copy(endMs = c.startMs + (off * c.speed).toLong())
                                         clips = l
                                         gotoMs(startIn(l, sel) + lenOf(l[sel]) - 1)
-                                    } else status = "पीली लाइन को clip के बीच में रखो"
-                                }) { Text("✂▶ पीछे का हटाओ", fontSize = 12.sp) }
+                                    } else status = "Place the yellow line in the middle of the clip"
+                                }) { Text("✂▶ Cut off the back", fontSize = 12.sp) }
                             }
-                            Text("पीली लाइन जहाँ रखो, वहाँ से आगे/पीछे का हिस्सा कटेगा।", fontSize = 11.sp)
-                            Text("शुरू (Trim) — आगे से काटो", fontSize = 12.sp)
+                            Text("Everything before / after the yellow line will be cut.", fontSize = 11.sp)
+                            Text("Start (Trim) — cut from the front", fontSize = 12.sp)
                             Slider(
                                 value = c.startMs.toFloat(), valueRange = 0f..c.durMs.toFloat(),
                                 onValueChange = { v ->
@@ -3011,7 +3021,7 @@ fun Editor(speak: (String) -> Unit) {
                                 },
                                 onValueChangeFinished = { lockedSel = null }
                             )
-                            Text("अंत (Trim) — पीछे से काटो", fontSize = 12.sp)
+                            Text("End (Trim) — cut from the back", fontSize = 12.sp)
                             Slider(
                                 value = c.endMs.toFloat(), valueRange = 0f..c.durMs.toFloat(),
                                 onValueChange = { v ->
@@ -3029,18 +3039,18 @@ fun Editor(speak: (String) -> Unit) {
                                         l[sel] = c.copy(endMs = cut)
                                         l.add(sel + 1, c.copy(startMs = cut))
                                         clips = l
-                                    } else status = "काटने के लिए पीली लाइन clip के बीच में रखो"
-                                }) { Text("✂ दो टुकड़े", fontSize = 12.sp) }
+                                    } else status = "Place the yellow line in the middle of the clip to cut"
+                                }) { Text("✂ Split in two", fontSize = 12.sp) }
                                 OutlinedButton(onClick = {
                                     val l = clips.toMutableList()
                                     l.add(sel + 1, c.copy())
                                     clips = l
                                     gotoClip(sel + 1, l)
-                                }) { Text("⧉ कॉपी", fontSize = 12.sp) }
+                                }) { Text("⧉ Copy", fontSize = 12.sp) }
                                 OutlinedButton(onClick = {
                                     val l = clips.toMutableList(); l.removeAt(sel); clips = l
                                     if (l.isNotEmpty()) gotoClip(minOf(sel, l.lastIndex), l)
-                                }) { Text("🗑 हटाओ", fontSize = 12.sp) }
+                                }) { Text("🗑 Delete", fontSize = 12.sp) }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = {
@@ -3048,35 +3058,35 @@ fun Editor(speak: (String) -> Unit) {
                                         val l = clips.toMutableList(); l.add(sel - 1, l.removeAt(sel)); clips = l
                                         gotoClip(sel - 1, l)
                                     }
-                                }) { Text("◀ आगे भेजो", fontSize = 12.sp) }
+                                }) { Text("◀ Move earlier", fontSize = 12.sp) }
                                 OutlinedButton(onClick = {
                                     if (sel < clips.size - 1) {
                                         val l = clips.toMutableList(); l.add(sel + 1, l.removeAt(sel)); clips = l
                                         gotoClip(sel + 1, l)
                                     }
-                                }) { Text("पीछे भेजो ▶", fontSize = 12.sp) }
+                                }) { Text("Move later ▶", fontSize = 12.sp) }
                                 OutlinedButton(onClick = {
                                     clips = clips.toMutableList().also { it[sel] = c.copy(mute = !c.mute) }
-                                }) { Text(if (c.mute) "🔊 आवाज़ चालू" else "🔇 आवाज़ बंद", fontSize = 12.sp) }
+                                }) { Text(if (c.mute) "🔊 Sound on" else "🔇 Sound off", fontSize = 12.sp) }
                             }
                         }
                     }
                     "title" -> Part {
-                        Text("🅣 टाइटल", style = MaterialTheme.typography.titleSmall)
+                        Text("🅣 Title", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = {
                                 dlgIdx = -1
-                                dlg = Title("यहाँ टाइटल लिखो", posMs, 3000, 0)
-                            }) { Text("✚ टाइटल जोड़ो") }
+                                dlg = Title("Type your title here", posMs, 3000, 0)
+                            }) { Text("✚ Add title") }
                             OutlinedButton(onClick = {
-                                if (clips.isNotEmpty()) autoDlg = true else status = "पहले वीडियो जोड़ो"
+                                if (clips.isNotEmpty()) autoDlg = true else status = "Add a video first"
                             }) { Text("⚡ Auto YouTube") }
                         }
                         Spacer(Modifier.height(4.dp))
-                        OutlinedButton(onClick = { subDlg = true }) { Text("📝 सबटाइटल एक साथ (कई लाइनें)") }
+                        OutlinedButton(onClick = { subDlg = true }) { Text("📝 Many subtitles (several lines)") }
                         Spacer(Modifier.height(4.dp))
-                        Text("इमोजी / स्टिकर (टैप करो, पीली लाइन पर लग जाएगा)", fontSize = 12.sp)
+                        Text("Emoji / stickers (tap — it is placed at the yellow line)", fontSize = 12.sp)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             emojis.forEach { e ->
                                 OutlinedButton(onClick = {
@@ -3084,7 +3094,7 @@ fun Editor(speak: (String) -> Unit) {
                                 }) { Text(e, fontSize = 20.sp) }
                             }
                         }
-                        Text("टाइटल को preview में उँगली से पकड़कर कहीं भी रखो। समय बदलना हो तो नीचे की सूची में उस टाइटल पर टैप करके शुरू वाला slider चलाओ। Auto YouTube: video और चैनल का नाम पूछकर हेडलाइन, चैनल नाम और सब्सक्राइब अपने आप लगाता है।", fontSize = 11.sp)
+                        Text("Hold a title in the preview and drag it anywhere. To change its time, tap the title in the list below and use the start slider. Auto YouTube asks for the video and channel name, then adds the headline, channel name and subscribe text automatically.", fontSize = 11.sp)
                         Spacer(Modifier.height(6.dp))
                         titles.forEachIndexed { i, t ->
                             OutlinedButton(
@@ -3094,20 +3104,20 @@ fun Editor(speak: (String) -> Unit) {
                         }
                     }
                     "ovl" -> Part {
-                        Text("🖼 फोटो / लोगो (वीडियो के ऊपर)", style = MaterialTheme.typography.titleSmall)
+                        Text("🖼 Photo / logo (on top of video)", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { picPicker.launch(arrayOf("image/*")) }) { Text("✚ फोटो / लोगो") }
-                            OutlinedButton(onClick = { wmPicker.launch(arrayOf("image/*")) }) { Text("🏷 वॉटरमार्क", fontSize = 12.sp) }
+                            Button(onClick = { picPicker.launch(arrayOf("image/*")) }) { Text("✚ Photo / logo") }
+                            OutlinedButton(onClick = { wmPicker.launch(arrayOf("image/*")) }) { Text("🏷 Watermark", fontSize = 12.sp) }
                         }
-                        Text("🏷 वॉटरमार्क = आपका लोगो पूरे video पर नीचे-दाएँ कोने में छोटा लग जाता है।", fontSize = 11.sp)
+                        Text("🏷 Watermark = your logo is placed small in the bottom-right corner of the whole video.", fontSize = 11.sp)
                         val p = pics.getOrNull(picSel)
-                        if (p == null) Text("कोई फोटो चुनी नहीं है। ऊपर timeline में नारंगी पट्टी पर टैप करो, या नई फोटो जोड़ो।", fontSize = 12.sp)
+                        if (p == null) Text("No photo selected. Tap an orange bar in the timeline above, or add a new photo.", fontSize = 12.sp)
                         else {
                             fun upd(n: Pic) { pics = pics.toMutableList().also { it[picSel] = n } }
                             Spacer(Modifier.height(4.dp))
-                            Text("चुनी हुई: ${picSel + 1}. ${p.name}", fontSize = 12.sp)
-                            Text("कहाँ लगे: preview में उँगली से खिसकाओ, या यहाँ टैप करो।", fontSize = 12.sp)
+                            Text("Selected: ${picSel + 1}. ${p.name}", fontSize = 12.sp)
+                            Text("Position: drag in the preview with your finger, or tap here.", fontSize = 12.sp)
                             val gx = listOf(-0.65f, 0f, 0.65f)
                             val gy = listOf(0.65f, 0f, -0.65f)
                             val arrows = listOf(listOf("↖", "⬆", "↗"), listOf("⬅", "●", "➡"), listOf("↙", "⬇", "↘"))
@@ -3123,47 +3133,47 @@ fun Editor(speak: (String) -> Unit) {
                                 onSize = { f -> pics.getOrNull(picSel)?.let { c -> upd(c.copy(size = (c.size * f).coerceIn(0.05f, 1.5f))) } },
                                 onRot = { d -> pics.getOrNull(picSel)?.let { c -> upd(c.copy(rot = c.rot + d)) } }
                             )
-                            Text("साइज़: ${(p.size * 100).toInt()}%", fontSize = 12.sp)
+                            Text("Size: ${(p.size * 100).toInt()}%", fontSize = 12.sp)
                             Slider(value = p.size, valueRange = 0.05f..1.5f, onValueChange = { upd(p.copy(size = it)) })
-                            Text("पारदर्शिता (धुंधला): ${(p.alpha * 100).toInt()}%", fontSize = 12.sp)
+                            Text("Transparency: ${(p.alpha * 100).toInt()}%", fontSize = 12.sp)
                             Slider(value = p.alpha, valueRange = 0.1f..1f, onValueChange = { upd(p.copy(alpha = it)) })
-                            Text("बाएँ-दाएँ", fontSize = 12.sp)
+                            Text("Left-Right", fontSize = 12.sp)
                             Slider(value = p.x, valueRange = -1f..1f, onValueChange = { upd(p.copy(x = it)) })
-                            Text("ऊपर-नीचे", fontSize = 12.sp)
+                            Text("Up-Down", fontSize = 12.sp)
                             Slider(value = p.y, valueRange = -1f..1f, onValueChange = { upd(p.copy(y = it)) })
-                            Text("शुरू: ${fmt(p.startMs)}", fontSize = 12.sp)
+                            Text("Start: ${fmt(p.startMs)}", fontSize = 12.sp)
                             Slider(
                                 value = p.startMs.toFloat(), valueRange = 0f..maxOf(totalMs, 1000L).toFloat(),
                                 onValueChange = { upd(p.copy(startMs = it.toLong())) }
                             )
-                            OutlinedButton(onClick = { upd(p.copy(startMs = posMs)) }) { Text("पीली लाइन से शुरू करो", fontSize = 12.sp) }
-                            Text("कितनी देर दिखे: ${p.durMs / 1000} सेकंड", fontSize = 12.sp)
+                            OutlinedButton(onClick = { upd(p.copy(startMs = posMs)) }) { Text("Start at the yellow line", fontSize = 12.sp) }
+                            Text("Shown for: ${p.durMs / 1000} sec", fontSize = 12.sp)
                             Slider(
                                 value = p.durMs.toFloat().coerceAtMost(maxOf(totalMs, 2000L).toFloat()),
                                 valueRange = 1000f..maxOf(totalMs, 2000L).toFloat(),
                                 onValueChange = { upd(p.copy(durMs = it.toLong())) }
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { upd(p.copy(durMs = maxOf(totalMs - p.startMs, 1000L))) }) { Text("⇥ वीडियो के अंत तक", fontSize = 12.sp) }
-                                OutlinedButton(onClick = { upd(p.copy(startMs = 0L, durMs = maxOf(totalMs, 1000L))) }) { Text("↔ पूरे video पर", fontSize = 12.sp) }
+                                Button(onClick = { upd(p.copy(durMs = maxOf(totalMs - p.startMs, 1000L))) }) { Text("⇥ Until end of video", fontSize = 12.sp) }
+                                OutlinedButton(onClick = { upd(p.copy(startMs = 0L, durMs = maxOf(totalMs, 1000L))) }) { Text("↔ Whole video", fontSize = 12.sp) }
                             }
-                            Text("timeline में नारंगी पट्टी के दाएँ किनारे की ⋮ पट्टी को उँगली से खींचकर भी लंबा-छोटा कर सकते हो।", fontSize = 11.sp)
-                            Text("परत (कौन ऊपर रहे)", fontSize = 12.sp)
+                            Text("You can also drag the ⋮ handle at the right end of the orange bar in the timeline to make it longer or shorter.", fontSize = 11.sp)
+                            Text("Layer (which one stays on top)", fontSize = 12.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = {
                                     if (picSel < pics.size - 1) {
                                         val l = pics.toMutableList(); l.add(picSel + 1, l.removeAt(picSel)); pics = l; picSel++
                                     }
-                                }) { Text("▲ ऊपर लाओ", fontSize = 12.sp) }
+                                }) { Text("▲ Bring forward", fontSize = 12.sp) }
                                 OutlinedButton(onClick = {
                                     if (picSel > 0) {
                                         val l = pics.toMutableList(); l.add(picSel - 1, l.removeAt(picSel)); pics = l; picSel--
                                     }
-                                }) { Text("▼ नीचे भेजो", fontSize = 12.sp) }
+                                }) { Text("▼ Send back", fontSize = 12.sp) }
                                 OutlinedButton(onClick = {
                                     pics = pics.toMutableList().also { it.removeAt(picSel) }
                                     picSel = if (pics.isEmpty()) -1 else minOf(picSel, pics.size - 1)
-                                }) { Text("🗑 हटाओ", fontSize = 12.sp) }
+                                }) { Text("🗑 Delete", fontSize = 12.sp) }
                             }
                         }
                     }
@@ -3171,63 +3181,63 @@ fun Editor(speak: (String) -> Unit) {
                         LookPanel(lookSel, lookK, { lookSel = it }) { lookK = it }
                     }
                     "cap" -> Part {
-                        Text("🤖 Auto Caption (रिकॉर्डिंग / video से अपने आप)", style = MaterialTheme.typography.titleSmall)
-                        Text("आवाज़ रिकॉर्ड कर लो (🎵 संगीत → 🎙) या video में बोली हुई आवाज़ हो, फिर एक बटन से सारी बातें सही समय पर टाइटल बन जाती हैं। यह फ़ोन पर ही चलता है, model एक बार डाउनलोड होता है।", fontSize = 11.sp)
+                        Text("🤖 Auto Caption (from recording / video, automatically)", style = MaterialTheme.typography.titleSmall)
+                        Text("Record your voice (🎵 Music → 🎙) or use speech already in the video, then one button turns everything said into timed titles. It runs on the phone itself; the model downloads once.", fontSize = 11.sp)
                         Spacer(Modifier.height(6.dp))
-                        Text("भाषा", fontSize = 12.sp)
+                        Text("Language", fontSize = 12.sp)
                         ChipRow(voskLabels, autoModel) { autoModel = it }
                         val ready = voskReady(ctx, voskNames[autoModel]) && modelTick >= 0
                         Spacer(Modifier.height(4.dp))
                         if (!ready) {
-                            Button(onClick = { downloadModelNow() }, enabled = !autoBusy) { Text("⬇ model डाउनलोड करो (एक बार)") }
+                            Button(onClick = { downloadModelNow() }, enabled = !autoBusy) { Text("⬇ Download model (one time)") }
                         } else {
-                            Text("✓ model तैयार है", fontSize = 12.sp)
+                            Text("✓ Model ready", fontSize = 12.sp)
                             Spacer(Modifier.height(4.dp))
-                            Text("किससे कैप्शन बनाएँ", fontSize = 12.sp)
-                            ChipRow(listOf("🎙 मेरी आवाज़", "चुना हुआ clip", "सारा video"), autoSrc) { autoSrc = it }
+                            Text("Make captions from", fontSize = 12.sp)
+                            ChipRow(listOf("🎙 My voice", "Selected clip", "Whole video"), autoSrc) { autoSrc = it }
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text("कैसे दिखें", fontSize = 12.sp)
-                        ChipRow(listOf("पूरी लाइन", "4-4 शब्द", "2-2 शब्द (तेज़)"), capChunk) { capChunk = it }
+                        Text("How to show", fontSize = 12.sp)
+                        ChipRow(listOf("Full line", "4 words at a time", "2 words at a time (fast)"), capChunk) { capChunk = it }
                         Spacer(Modifier.height(4.dp))
-                        Text("स्टाइल", fontSize = 12.sp)
+                        Text("Style", fontSize = 12.sp)
                         ChipRow(styles.map { it.name }, capStyle) { capStyle = it }
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Button(onClick = { autoCaptionNow() }, enabled = ready && !autoBusy) { Text(if (autoBusy) "⏳ चल रहा है…" else "✨ कैप्शन बनाओ") }
-                            OutlinedButton(onClick = { titles = emptyList() }) { Text("🗑 सारे टाइटल हटाओ", fontSize = 11.sp) }
+                            Button(onClick = { autoCaptionNow() }, enabled = ready && !autoBusy) { Text(if (autoBusy) "⏳ Working…" else "✨ Make captions") }
+                            OutlinedButton(onClick = { titles = emptyList() }) { Text("🗑 Delete all titles", fontSize = 11.sp) }
                         }
-                        Text("सही नतीजे के लिए आवाज़ साफ़ हो और पीछे तेज़ संगीत न हो। बाद में हर कैप्शन को टाइटल की सूची में टैप करके सुधार सकते हो।", fontSize = 11.sp)
+                        Text("For good results the voice should be clear with no loud music behind it. Later you can fix each caption by tapping it in the title list.", fontSize = 11.sp)
                         Spacer(Modifier.height(12.dp))
-                        Text("🗣 लाइव: बोलते-बोलते लिखो", style = MaterialTheme.typography.titleSmall)
-                        Text("बटन दबाते ही video चलेगा और जो भी बोला जाएगा (तुम्हारी आवाज़, या video की आवाज़ जो फ़ोन के speaker से आ रही हो) वह टाइटल बनकर सही समय पर टाइमलाइन में जुड़ता जाएगा।", fontSize = 11.sp)
+                        Text("🗣 Live: write while you speak", style = MaterialTheme.typography.titleSmall)
+                        Text("The video plays when you press the button, and whatever is spoken (your voice, or the video's sound coming from the speaker) becomes a title and is added to the timeline at the right time.", fontSize = 11.sp)
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (!capOn) Button(onClick = {
                                 if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startCap()
                                 else capPerm.launch(Manifest.permission.RECORD_AUDIO)
-                            }) { Text("🎤 बोलना शुरू") }
-                            else Button(onClick = { stopCap() }) { Text("⏹ रोको") }
+                            }) { Text("🎤 Start speaking") }
+                            else Button(onClick = { stopCap() }) { Text("⏹ Stop") }
                         }
-                        if (capOn) Text("सुन रहा हूँ: $capLive", fontSize = 13.sp)
+                        if (capOn) Text("Listening: $capLive", fontSize = 13.sp)
                         Spacer(Modifier.height(6.dp))
-                        Text("भाषा", fontSize = 12.sp)
-                        ChipRow(listOf("हिंदी", "English (India)", "English (US)"), capLang) { capLang = it }
+                        Text("Language", fontSize = 12.sp)
+                        ChipRow(listOf("Hindi", "English (India)", "English (US)"), capLang) { capLang = it }
                         Spacer(Modifier.height(4.dp))
-                        Text("ज़रूरी: इंटरनेट चालू हो। शांत जगह में और फ़ोन का मुँह-माइक के पास रखकर बोलो। Earphone में video की आवाज़ से कैप्शन नहीं बनेंगे। बाद में हर कैप्शन को टाइटल की सूची में टैप करके सुधार सकते हो।", fontSize = 11.sp)
+                        Text("Important: internet must be on. Speak in a quiet place with the phone mic close to your mouth. Captions will not be made from video sound in earphones. Later you can fix each caption by tapping it in the title list.", fontSize = 11.sp)
                     }
                     "clipfx" -> Part {
                         val c = clips.getOrNull(sel)
-                        Text("🎚 क्लिप: आवाज़, ज़ूम, घुमाना", style = MaterialTheme.typography.titleSmall)
-                        if (c == null) Text("पहले timeline में कोई वीडियो clip चुनो (उस पर टैप करो)।", fontSize = 12.sp)
+                        Text("🎚 Clip: volume, zoom, rotate", style = MaterialTheme.typography.titleSmall)
+                        if (c == null) Text("First tap a video clip in the timeline to select it.", fontSize = 12.sp)
                         else {
-                            Text("चुना हुआ: ${sel + 1}. ${c.name}", fontSize = 12.sp)
+                            Text("Selected: ${sel + 1}. ${c.name}", fontSize = 12.sp)
                             Spacer(Modifier.height(6.dp))
-                            Text("इस clip की आवाज़: ${(c.vol * 100).toInt()}%", fontSize = 12.sp)
+                            Text("This clip's volume: ${(c.vol * 100).toInt()}%", fontSize = 12.sp)
                             Slider(value = c.vol, valueRange = 0f..1f, onValueChange = { v ->
                                 clips = clips.toMutableList().also { it[sel] = c.copy(vol = v) }
                             })
-                            Text("ज़ूम: ${"%.2f".format(c.zoom)}x", fontSize = 12.sp)
+                            Text("Zoom: ${"%.2f".format(c.zoom)}x", fontSize = 12.sp)
                             Slider(value = c.zoom, valueRange = 1f..3f, onValueChange = { v ->
                                 clips = clips.toMutableList().also { it[sel] = c.copy(zoom = v) }
                             })
@@ -3242,89 +3252,104 @@ fun Editor(speak: (String) -> Unit) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = {
                                     clips = clips.toMutableList().also { it[sel] = c.copy(rot = (c.rot + 90) % 360) }
-                                }) { Text("⟳ घुमाओ (${c.rot}°)", fontSize = 12.sp) }
+                                }) { Text("⟳ Rotate (${c.rot}°)", fontSize = 12.sp) }
                                 OutlinedButton(onClick = {
                                     clips = clips.toMutableList().also { it[sel] = c.copy(flip = !c.flip) }
-                                }) { Text(if (c.flip) "⇋ उलटा: चालू" else "⇋ उलटा (mirror)", fontSize = 12.sp) }
+                                }) { Text(if (c.flip) "⇋ Mirror: on" else "⇋ Mirror (flip)", fontSize = 12.sp) }
                             }
-                            Text("घुमाने पर 📐 साइज़ में 16:9 या 9:16 चुन लेना, तभी Export का आकार सही रहेगा।", fontSize = 11.sp)
-                            Text("ज़ूम में video बीच से बड़ा होता है और किनारे कट जाते हैं। यह सिर्फ़ चुने हुए clip पर लगेगा। आवाज़ का बदलाव preview चलाने पर सुनाई देगा।", fontSize = 11.sp)
+                            Text("After rotating, choose 16:9 or 9:16 in 📐 Size so the export shape is correct.", fontSize = 11.sp)
+                            Text("Zoom enlarges the video from the center and the edges are cut. It applies only to the selected clip. Volume changes can be heard when you play the preview.", fontSize = 11.sp)
                         }
                     }
                     "spd" -> Part {
                         val c = clips.getOrNull(sel)
-                        Text("⏩ स्पीड", style = MaterialTheme.typography.titleSmall)
-                        if (c == null) Text("पहले timeline में कोई वीडियो clip चुनो (उस पर टैप करो)।", fontSize = 12.sp)
+                        Text("⏩ Speed", style = MaterialTheme.typography.titleSmall)
+                        if (c == null) Text("First tap a video clip in the timeline to select it.", fontSize = 12.sp)
                         else {
-                            Text("चुना हुआ: ${sel + 1}. ${c.name} • अभी ${c.speed}x", fontSize = 12.sp)
+                            Text("Selected: ${sel + 1}. ${c.name} • now ${c.speed}x", fontSize = 12.sp)
                             Spacer(Modifier.height(6.dp))
                             ChipRow(speedOpts, speedVals.indexOfFirst { it == c.speed }.coerceAtLeast(3)) { i ->
                                 clips = clips.toMutableList().also { it[sel] = c.copy(speed = speedVals[i]) }
                             }
                             Spacer(Modifier.height(4.dp))
-                            Text("0.25x–0.75x = स्लो मोशन, 1.5x–3x = तेज़। आवाज़ की पिच नहीं बदलती। यह सिर्फ़ चुने हुए clip पर लगेगा, बाक़ी clip वैसे ही रहेंगे।", fontSize = 11.sp)
+                            Text("0.25x–0.75x = slow motion, 1.5x–3x = fast. The voice pitch does not change. It applies only to the selected clip; other clips stay as they are.", fontSize = 11.sp)
                         }
                     }
                     "fx" -> Part {
-                        Text("✨ फेड (काले में धीरे से आना-जाना)", style = MaterialTheme.typography.titleSmall)
+                        Text("✨ Fade (slowly in and out of black)", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
-                        Text("शुरू में फेड-इन", fontSize = 12.sp)
+                        Text("Fade-in at the start", fontSize = 12.sp)
                         ChipRow(fadeOpts, fadeInSel) { fadeInSel = it }
                         Spacer(Modifier.height(6.dp))
-                        Text("आख़िर में फेड-आउट", fontSize = 12.sp)
+                        Text("Fade-out at the end", fontSize = 12.sp)
                         ChipRow(fadeOpts, fadeOutSel) { fadeOutSel = it }
-                        Text("फेड सिर्फ़ Export में लगेगा, preview में नहीं दिखेगा।", fontSize = 11.sp)
+                        Text("Fade is applied only in Export, not shown in the preview.", fontSize = 11.sp)
                     }
                     "trans" -> Part { TransPanel(transSel, clips.size) { transSel = it } }
+                    "draw" -> Part {
+                        Text("✏ Drawing (draw with your finger)", style = MaterialTheme.typography.titleSmall)
+                        Text("Draw arrows, circles, outlines or write by hand on the frame at the yellow line. When done it is placed like a photo that you can drag, rotate, resize or delete.", fontSize = 11.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Button(enabled = sel >= 0, onClick = {
+                            val dc = clips[sel]
+                            val dOff = posMs - startIn(clips, sel)
+                            scope.launch {
+                                val fb = withContext(Dispatchers.Default) { frameForDraw(ctx, dc.uri, dc.startMs + (dOff * dc.speed).toLong()) }
+                                drawFrame = fb
+                                drawOpen = true
+                            }
+                        }) { Text("✏ Start drawing here") }
+                        if (sel < 0) Text("Add a video first.", fontSize = 11.sp)
+                    }
                     "deco" -> Part { DecoPanel(decoLetter, decoVig, decoBorder, { decoLetter = it }, { decoVig = it }, { decoBorder = it }) }
                     "fmt" -> Part {
-                        Text("📐 साइज़ / फ़ॉर्मेट", style = MaterialTheme.typography.titleSmall)
+                        Text("📐 Size / Format", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
                         ChipRow(formats, fmtSel) { fmtSel = it }
-                        Text("9:16 Shorts में video बीच से कटकर खड़ा हो जाता है। ऊपर का preview भी वैसा ही दिखेगा।", fontSize = 11.sp)
+                        Text("In 9:16 Shorts the video is cropped from the center to stand upright. The preview above shows the same.", fontSize = 11.sp)
                     }
                     "audio" -> Part {
-                        Text("🎵 संगीत / आवाज़", style = MaterialTheme.typography.titleSmall)
+                        Text("🎵 Music / Voice", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Button(onClick = { musicPicker.launch(arrayOf("audio/*")) }) { Text("🎵 संगीत जोड़ो") }
-                            if (music != null) OutlinedButton(onClick = { music = null; musicName = ""; musicOrig = null; musicPk = null }) { Text("✕ हटाओ") }
+                            Button(onClick = { musicPicker.launch(arrayOf("audio/*")) }) { Text("🎵 Add music") }
+                            if (music != null) OutlinedButton(onClick = { music = null; musicName = ""; musicOrig = null; musicPk = null }) { Text("✕ Remove") }
                         }
                         if (music != null) {
-                            Text("संगीत: $musicName", fontSize = 12.sp)
-                            Text("संगीत की आवाज़: ${(musicVol * 100).toInt()}%", fontSize = 12.sp)
+                            Text("Music: $musicName", fontSize = 12.sp)
+                            Text("Music volume: ${(musicVol * 100).toInt()}%", fontSize = 12.sp)
                             Slider(value = musicVol, onValueChange = { musicVol = it }, valueRange = 0f..1f)
-                        } else Text("अभी कोई संगीत नहीं है।", fontSize = 12.sp)
+                        } else Text("No music yet.", fontSize = 12.sp)
                         Spacer(Modifier.height(10.dp))
-                        Text("🎙 अपनी आवाज़ (Voice-over)", style = MaterialTheme.typography.titleSmall)
-                        Text("पीली लाइन को जहाँ से बोलना शुरू करना है वहाँ रखो, फिर बटन दबाओ। video चलेगा और तुम बोलते जाओ। Earphone लगाकर रिकॉर्ड करो, वरना speaker की आवाज़ भी रिकॉर्ड हो जाएगी।", fontSize = 11.sp)
+                        Text("🎙 Your voice (Voice-over)", style = MaterialTheme.typography.titleSmall)
+                        Text("Put the yellow line where you want to start speaking, then press the button. The video plays and you keep speaking. Record with earphones, otherwise the speaker sound is recorded too.", fontSize = 11.sp)
                         Spacer(Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (!recording) Button(onClick = {
                                 if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startRec()
                                 else micPerm.launch(Manifest.permission.RECORD_AUDIO)
-                            }) { Text("🎙 रिकॉर्ड शुरू") }
-                            else Button(onClick = { stopRec() }) { Text("⏹ रिकॉर्ड रोको") }
-                            if (voice != null && !recording) OutlinedButton(onClick = { voice?.delete(); voice = null; voiceVer++ }) { Text("✕ आवाज़ हटाओ") }
+                            }) { Text("🎙 Start recording") }
+                            else Button(onClick = { stopRec() }) { Text("⏹ Stop recording") }
+                            if (voice != null && !recording) OutlinedButton(onClick = { voice?.delete(); voice = null; voiceVer++ }) { Text("✕ Remove voice") }
                         }
                         if (voice != null) {
-                            Text("आवाज़ बदलो (Voice changer)", fontSize = 12.sp)
+                            Text("Change voice (Voice changer)", fontSize = 12.sp)
                             ChipRow(voicePitchLabels, voicePitchSel) { voicePitchSel = it }
                             Spacer(Modifier.height(4.dp))
-                            Text("गूंज / Echo लगाओ", fontSize = 12.sp)
+                            Text("Add Echo", fontSize = 12.sp)
                             ChipRow(echoLabels, -1) { k ->
                                 val vf = voice
                                 if (vf != null && !audioBusy && !recording) {
                                     audioBusy = true
-                                    status = "गूंज लग रही है…"
+                                    status = "Adding echo…"
                                     scope.launch {
                                         try {
                                             val nf = File(ctx.filesDir, "voice_${System.currentTimeMillis()}.wav")
                                             withContext(Dispatchers.Default) { addEcho(vf, nf, k) }
                                             voiceBackup?.delete(); voiceBackup = vf
                                             voice = nf; voiceDur = voiceDur + (if (k == 3) 2000L else 500L); voiceVer++
-                                            status = "गूंज लग गई ✅ (वापस लेने के लिए ↩ दबाओ)"
-                                        } catch (e: Throwable) { status = "गड़बड़: ${e.message}" }
+                                            status = "Echo added ✅ (press ↩ to undo)"
+                                        } catch (e: Throwable) { status = "Error: ${e.message}" }
                                         audioBusy = false
                                     }
                                 }
@@ -3332,41 +3357,41 @@ fun Editor(speak: (String) -> Unit) {
                             if (voiceBackup != null) OutlinedButton(onClick = {
                                 val b = voiceBackup
                                 if (b != null) { voice?.delete(); voice = b; voiceBackup = null; voiceVer++ }
-                            }) { Text("↩ गूंज वापस लो") }
-                            Text("आवाज़ की तेज़ी: ${(voiceVol * 100).toInt()}%", fontSize = 12.sp)
+                            }) { Text("↩ Undo echo") }
+                            Text("Voice level: ${(voiceVol * 100).toInt()}%", fontSize = 12.sp)
                             Slider(value = voiceVol, onValueChange = { voiceVol = it }, valueRange = 0f..2f)
-                            Text("नई रिकॉर्डिंग पुरानी आवाज़ की जगह ले लेगी। नीला पट्टा timeline में दिखेगा।", fontSize = 11.sp)
+                            Text("A new recording replaces the old voice. The blue bar shows in the timeline.", fontSize = 11.sp)
                         }
                         val c = clips.getOrNull(sel)
                         if (c != null) {
                             Spacer(Modifier.height(6.dp))
                             OutlinedButton(onClick = {
                                 clips = clips.toMutableList().also { it[sel] = c.copy(mute = !c.mute) }
-                            }) { Text(if (c.mute) "🔊 चुने clip की आवाज़ चालू करो" else "🔇 चुने clip की आवाज़ बंद करो") }
+                            }) { Text(if (c.mute) "🔊 Turn on sound of the selected clip" else "🔇 Turn off sound of the selected clip") }
                         }
                     }
                     "lst" -> Part {
-                        Text("📋 सारे टाइटल / कैप्शन की सूची (${titles.size})", style = MaterialTheme.typography.titleSmall)
-                        Text("यहीं लिखे हुए शब्द सीधे सुधारो। ▶ दबाओ तो पीली लाइन उस कैप्शन पर पहुँच जाएगी।", fontSize = 11.sp)
+                        Text("📋 List of all titles / captions (${titles.size})", style = MaterialTheme.typography.titleSmall)
+                        Text("Fix the written words right here. Press ▶ and the yellow line jumps to that caption.", fontSize = 11.sp)
                         Spacer(Modifier.height(4.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = {
                                 titles = titles.map { it.copy(startMs = maxOf(it.startMs - 500, 0L)) }
-                            }) { Text("◀ सब 0.5 सेकंड पहले", fontSize = 11.sp) }
+                            }) { Text("◀ All 0.5 sec earlier", fontSize = 11.sp) }
                             OutlinedButton(onClick = {
                                 titles = titles.map { it.copy(startMs = it.startMs + 500) }
-                            }) { Text("सब 0.5 सेकंड बाद ▶", fontSize = 11.sp) }
-                            OutlinedButton(onClick = { titles = titles.sortedBy { it.startMs } }) { Text("↕ समय से लगाओ", fontSize = 11.sp) }
+                            }) { Text("All 0.5 sec later ▶", fontSize = 11.sp) }
+                            OutlinedButton(onClick = { titles = titles.sortedBy { it.startMs } }) { Text("↕ Place by time", fontSize = 11.sp) }
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text("सबका स्टाइल एक साथ बदलो", fontSize = 12.sp)
+                        Text("Change style of all at once", fontSize = 12.sp)
                         ChipRow(styles.map { it.name }, -1) { si -> titles = titles.map { it.copy(style = si) } }
                         Spacer(Modifier.height(4.dp))
                         OutlinedButton(onClick = {
-                            if (titles.isEmpty()) status = "कोई टाइटल नहीं है"
-                            else status = if (saveSrt(ctx, buildSrt(titles))) "SRT फ़ाइल Download/CutKaro में सेव है (YouTube पर subtitle की तरह डाल सकते हो)"
-                            else "SRT सेव नहीं हो पाई (Android 10 या नया चाहिए)"
-                        }) { Text("⬇ SRT फ़ाइल बनाओ (YouTube subtitle)", fontSize = 12.sp) }
+                            if (titles.isEmpty()) status = "No titles"
+                            else status = if (saveSrt(ctx, buildSrt(titles))) "SRT file saved in Download/CutKaro (you can add it as a subtitle on YouTube)"
+                            else "Could not save SRT (needs Android 10 or newer)"
+                        }) { Text("⬇ Make SRT file (YouTube subtitle)", fontSize = 12.sp) }
                         Spacer(Modifier.height(8.dp))
                         titles.withIndex().sortedBy { it.value.startMs }.forEach { iv ->
                             val ti = iv.index
@@ -3386,19 +3411,19 @@ fun Editor(speak: (String) -> Unit) {
                     }
                     "thumb" -> Part {
                         Text("🖼 YouTube Thumbnail", style = MaterialTheme.typography.titleSmall)
-                        Text("पीली लाइन को सबसे अच्छे frame पर रखो। उस समय जो फोटो/लोगो/टाइटल/कैप्शन दिख रहे हैं वे भी thumbnail में आएँगे। ऊपर से बड़ा हेडलाइन भी लिख सकते हो।", fontSize = 11.sp)
+                        Text("Put the yellow line on the best frame. Any photo / logo / title / caption visible at that time also appears in the thumbnail. You can also write a big headline on top.", fontSize = 11.sp)
                         Spacer(Modifier.height(4.dp))
                         OutlinedTextField(value = thumbText, onValueChange = { thumbText = it },
-                            label = { Text("Thumbnail की बड़ी हेडलाइन (चाहो तो)") }, modifier = Modifier.fillMaxWidth())
+                            label = { Text("Thumbnail big headline (optional)") }, modifier = Modifier.fillMaxWidth())
                         Spacer(Modifier.height(4.dp))
-                        Text("रंग", fontSize = 12.sp)
-                        ChipRow(listOf("पीला", "सफ़ेद", "लाल"), thumbColor) { thumbColor = it }
-                        Text("जगह", fontSize = 12.sp)
-                        ChipRow(listOf("ऊपर", "बीच में", "नीचे"), thumbPos) { thumbPos = it }
+                        Text("Color", fontSize = 12.sp)
+                        ChipRow(listOf("Yellow", "White", "Red"), thumbColor) { thumbColor = it }
+                        Text("Position", fontSize = 12.sp)
+                        ChipRow(listOf("Top", "Middle", "Bottom"), thumbPos) { thumbPos = it }
                         Spacer(Modifier.height(6.dp))
                         Button(onClick = {
                             val c = clips.getOrNull(sel)
-                            if (c == null) { status = "पहले कोई clip चुनो" }
+                            if (c == null) { status = "Select a clip first" }
                             else if (!thumbBusy) {
                                 thumbBusy = true
                                 val srcUs = (c.startMs + ((posMs - startIn(clips, sel)) * c.speed).toLong()) * 1000
@@ -3462,60 +3487,60 @@ fun Editor(speak: (String) -> Unit) {
                                         } catch (e: Exception) { false }
                                     }
                                     thumbBusy = false
-                                    status = if (ok) "🖼 Thumbnail Pictures/CutKaro में सेव हो गया" else "Thumbnail नहीं बन पाया"
+                                    status = if (ok) "🖼 Thumbnail saved in Pictures/CutKaro" else "Could not make the thumbnail"
                                 }
                             }
-                        }, enabled = !thumbBusy, modifier = Modifier.fillMaxWidth()) { Text(if (thumbBusy) "⏳ बन रहा है…" else "🖼 Thumbnail बनाओ") }
+                        }, enabled = !thumbBusy, modifier = Modifier.fillMaxWidth()) { Text(if (thumbBusy) "⏳ Making…" else "🖼 Make Thumbnail") }
                     }
                     "pre" -> Part {
-                        Text("🚀 एक बटन में तैयार (प्रीसेट)", style = MaterialTheme.typography.titleSmall)
-                        Text("साइज़, फेड और कैप्शन की सेटिंग एक साथ बदलती है। बाद में हर चीज़ अलग से भी बदल सकते हो।", fontSize = 11.sp)
+                        Text("🚀 Ready in one tap (Presets)", style = MaterialTheme.typography.titleSmall)
+                        Text("Changes size, fade and caption settings all at once. You can still change each thing separately afterwards.", fontSize = 11.sp)
                         Spacer(Modifier.height(6.dp))
                         Button(onClick = {
                             fmtSel = 2; fadeInSel = 1; fadeOutSel = 1; capChunk = 2; capStyle = 1
-                            status = "📱 Shorts मोड चालू: 9:16, हल्का फेड, तेज़ 2-2 शब्द वाले पीले कैप्शन"
-                        }, modifier = Modifier.fillMaxWidth()) { Text("📱 YouTube Shorts मोड") }
+                            status = "📱 Shorts mode on: 9:16, light fade, fast 2-word yellow captions"
+                        }, modifier = Modifier.fillMaxWidth()) { Text("📱 YouTube Shorts mode") }
                         Spacer(Modifier.height(6.dp))
                         Button(onClick = {
                             fmtSel = 1; fadeInSel = 2; fadeOutSel = 2; capChunk = 0; capStyle = 0
-                            status = "▶ Long video मोड चालू: 16:9, 1 सेकंड का फेड, पूरी लाइन वाले सबटाइटल"
-                        }, modifier = Modifier.fillMaxWidth()) { Text("▶ YouTube Long मोड") }
+                            status = "▶ Long video mode on: 16:9, 1 second fade, full-line subtitles"
+                        }, modifier = Modifier.fillMaxWidth()) { Text("▶ YouTube Long mode") }
                         Spacer(Modifier.height(6.dp))
-                        Text("इसके बाद 🤖 AI → Auto कैप्शन से कैप्शन बनाओ और ⬇ Export दबाओ।", fontSize = 11.sp)
+                        Text("After this make captions from 🤖 AI → Auto Caption and press ⬇ Export.", fontSize = 11.sp)
                     }
                     "astu" -> Part {
-                        Text("🎧 ऑडियो स्टूडियो", style = MaterialTheme.typography.titleSmall)
+                        Text("🎧 Audio Studio", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(4.dp))
-                        Text("🎵 संगीत सुधारो", fontSize = 13.sp)
+                        Text("🎵 Improve music", fontSize = 13.sp)
                         if (musicOrig == null) {
-                            Text("पहले संगीत जोड़ो।", fontSize = 12.sp)
-                            Button(onClick = { musicPicker.launch(arrayOf("audio/*")) }) { Text("🎵 संगीत जोड़ो") }
+                            Text("Add music first.", fontSize = 12.sp)
+                            Button(onClick = { musicPicker.launch(arrayOf("audio/*")) }) { Text("🎵 Add music") }
                         } else {
-                            Text("संगीत का हिस्सा चुनो: ${fmt((mTrimS * mSrcDur).toLong())} से ${fmt((mTrimE * mSrcDur).toLong())}", fontSize = 12.sp)
-                            Text("शुरू", fontSize = 11.sp)
+                            Text("Choose the music part: ${fmt((mTrimS * mSrcDur).toLong())} to ${fmt((mTrimE * mSrcDur).toLong())}", fontSize = 12.sp)
+                            Text("Start", fontSize = 11.sp)
                             Slider(value = mTrimS, onValueChange = { mTrimS = it.coerceAtMost(mTrimE - 0.02f) }, valueRange = 0f..1f)
-                            Text("अंत", fontSize = 11.sp)
+                            Text("End", fontSize = 11.sp)
                             Slider(value = mTrimE, onValueChange = { mTrimE = it.coerceAtLeast(mTrimS + 0.02f) }, valueRange = 0f..1f)
-                            Text("फेड-इन (धीरे से शुरू)", fontSize = 12.sp)
-                            ChipRow(listOf("बंद", "1 सेकंड", "2 सेकंड", "4 सेकंड"), mFadeIn) { mFadeIn = it }
-                            Text("फेड-आउट (धीरे से खत्म)", fontSize = 12.sp)
-                            ChipRow(listOf("बंद", "1 सेकंड", "2 सेकंड", "4 सेकंड"), mFadeOut) { mFadeOut = it }
+                            Text("Fade-in (start softly)", fontSize = 12.sp)
+                            ChipRow(listOf("Off", "1 sec", "2 sec", "4 sec"), mFadeIn) { mFadeIn = it }
+                            Text("Fade-out (end softly)", fontSize = 12.sp)
+                            ChipRow(listOf("Off", "1 sec", "2 sec", "4 sec"), mFadeOut) { mFadeOut = it }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Switch(checked = mDuck, onCheckedChange = { mDuck = it })
                                 Spacer(Modifier.width(8.dp))
-                                Text("बोलते समय संगीत अपने आप धीमा (Auto Ducking)", fontSize = 12.sp)
+                                Text("Music automatically gets quieter while speaking (Auto Ducking)", fontSize = 12.sp)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Switch(checked = mNorm, onCheckedChange = { mNorm = it })
                                 Spacer(Modifier.width(8.dp))
-                                Text("आवाज़ बराबर करो (Normalize)", fontSize = 12.sp)
+                                Text("Even out the volume (Normalize)", fontSize = 12.sp)
                             }
                             Spacer(Modifier.height(4.dp))
                             Button(enabled = !audioBusy, onClick = {
                                 val src = musicOrig
                                 if (src != null && clips.isNotEmpty()) {
                                     audioBusy = true
-                                    status = "संगीत तैयार हो रहा है…"
+                                    status = "Preparing the music…"
                                     val snapClips = clips
                                     val tot = totalMs
                                     val vF = voice
@@ -3549,62 +3574,62 @@ fun Editor(speak: (String) -> Unit) {
                                             }
                                             if (ok is File) {
                                                 music = Uri.fromFile(ok)
-                                                musicName = nameOf(ctx, musicOrig!!) + " (प्रोसेस्ड)"
-                                                status = "संगीत तैयार ✅ — timeline में लहर दिखेगी"
-                                            } else status = "संगीत तैयार नहीं हुआ (फ़ाइल पढ़ी नहीं जा सकी)"
-                                        } catch (e: Throwable) { status = "गड़बड़: ${e.message}" }
+                                                musicName = nameOf(ctx, musicOrig!!) + " (processed)"
+                                                status = "Music ready ✅ — a waveform shows in the timeline"
+                                            } else status = "Music could not be prepared (file could not be read)"
+                                        } catch (e: Throwable) { status = "Error: ${e.message}" }
                                         audioBusy = false
                                     }
-                                } else status = "पहले वीडियो जोड़ो"
-                            }) { Text(if (audioBusy) "⏳ रुको…" else "✨ संगीत तैयार करो") }
-                            Text("हर बार मूल गाने से नया बनता है। वीडियो की लंबाई बदलो तो फिर से दबाओ।", fontSize = 11.sp)
+                                } else status = "Add a video first"
+                            }) { Text(if (audioBusy) "⏳ Wait…" else "✨ Prepare music") }
+                            Text("Each time it is made fresh from the original song. If you change the video length, press it again.", fontSize = 11.sp)
                         }
                         Spacer(Modifier.height(10.dp))
-                        Text("🎙 आवाज़ साफ़ करो", fontSize = 13.sp)
-                        if (voice == null) Text("पहले 🎵 संगीत/आवाज़ में अपनी आवाज़ रिकॉर्ड करो।", fontSize = 12.sp)
+                        Text("🎙 Clean voice", fontSize = 13.sp)
+                        if (voice == null) Text("First record your voice in 🎵 Music / Voice.", fontSize = 12.sp)
                         else {
-                            Text("हल्का शोर, गुनगुनाहट कम होगी और आवाज़ बराबर होगी।", fontSize = 11.sp)
+                            Text("Reduces light noise and humming, and evens out the voice.", fontSize = 11.sp)
                             Button(enabled = !audioBusy && !recording, onClick = {
                                 val vf = voice
                                 if (vf != null) {
                                     audioBusy = true
-                                    status = "आवाज़ साफ़ हो रही है…"
+                                    status = "Cleaning the voice…"
                                     scope.launch {
                                         try {
                                             val nf = File(ctx.filesDir, "voice_${System.currentTimeMillis()}.wav")
                                             withContext(Dispatchers.Default) { cleanVoice(vf, nf) }
                                             vf.delete()
                                             voice = nf; voiceVer++
-                                            status = "आवाज़ साफ़ ✅"
-                                        } catch (e: Throwable) { status = "गड़बड़: ${e.message}" }
+                                            status = "Voice cleaned ✅"
+                                        } catch (e: Throwable) { status = "Error: ${e.message}" }
                                         audioBusy = false
                                     }
                                 }
-                            }) { Text("🧹 आवाज़ साफ़ करो") }
+                            }) { Text("🧹 Clean voice") }
                         }
                         Spacer(Modifier.height(6.dp))
-                        Text("टिप: पहले आवाज़ रिकॉर्ड और साफ़ करो, फिर संगीत तैयार करो, ताकि ducking सही बैठे।", fontSize = 11.sp)
+                        Text("Tip: first record and clean the voice, then prepare the music, so ducking fits correctly.", fontSize = 11.sp)
                     }
                     "pip" -> Part { PipPanel(pips, pipSel, { pipSel = it }, ctx, totalMs, posMs) { status = it } }
-                    "stk" -> Part { StickerPanel(ctx) { f, em -> pics = pics + Pic(Uri.fromFile(f), em, posMs, 3000L, 0f, 0f, 0.25f); picSel = pics.size - 1; status = "स्टिकर जुड़ गया — preview में उँगली से हिलाओ" } }
+                    "stk" -> Part { StickerPanel(ctx) { f, em -> pics = pics + Pic(Uri.fromFile(f), em, posMs, 3000L, 0f, 0f, 0.25f); picSel = pics.size - 1; status = "Sticker added — move it in the preview with your finger" } }
                     "chroma" -> Part {
-                        Text("🟩 ग्रीन स्क्रीन हटाओ (Chroma key)", style = MaterialTheme.typography.titleSmall)
-                        Text("हरे (या नीले) पर्दे के आगे रिकॉर्ड किए video का पर्दा हट जाता है और पीछे आपका 🌄 बैकग्राउंड दिखता है।", fontSize = 11.sp)
+                        Text("🟩 Remove green screen (Chroma key)", style = MaterialTheme.typography.titleSmall)
+                        Text("The green (or blue) backdrop of a video shot in front of it is removed and your 🌄 Background shows behind.", fontSize = 11.sp)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Switch(checked = chromaOn, onCheckedChange = { chromaOn = it })
                             Spacer(Modifier.width(8.dp))
-                            Text(if (chromaOn) "ग्रीन स्क्रीन चालू (सारे clips पर)" else "ग्रीन स्क्रीन बंद", fontSize = 13.sp)
+                            Text(if (chromaOn) "Green screen on (all clips)" else "Green screen off", fontSize = 13.sp)
                         }
-                        Text("पर्दे का रंग", fontSize = 12.sp)
-                        ChipRow(listOf("हरा", "नीला"), chromaKeySel) { chromaKeySel = it }
-                        Text("कितना हटाना है: ${(chromaSim * 100).toInt()}%  (पर्दा बचे तो बढ़ाओ, आदमी कटे तो घटाओ)", fontSize = 12.sp)
+                        Text("Backdrop color", fontSize = 12.sp)
+                        ChipRow(listOf("Green", "Blue"), chromaKeySel) { chromaKeySel = it }
+                        Text("How much to remove: ${(chromaSim * 100).toInt()}%  (increase if backdrop remains, decrease if the person gets cut)", fontSize = 12.sp)
                         Slider(value = chromaSim, onValueChange = { chromaSim = it }, valueRange = 0.08f..0.6f)
-                        Text("पीछे का दृश्य: 🌄 बैकग्राउंड में रंग या gradient चुनो। न चुनो तो काला दिखेगा। फोटो वाला background इसमें अभी नहीं चलता, सिर्फ़ रंग और gradient चलते हैं।", fontSize = 11.sp)
-                        Text("टिप: पर्दा सीधा और एक जैसी रोशनी वाला हो, कपड़े पर हरा रंग न हो। Export में भी यही लगता है।", fontSize = 11.sp)
+                        Text("Scene behind: choose a color or gradient in 🌄 Background. If you choose none it shows black. Photo backgrounds do not work here yet, only colors and gradients.", fontSize = 11.sp)
+                        Text("Tip: use a flat backdrop with even lighting and no green clothes. The same is applied in Export.", fontSize = 11.sp)
                     }
                     "bg" -> Part {
-                        Text("🌄 बैकग्राउंड (video के पीछे)", style = MaterialTheme.typography.titleSmall)
-                        Text("video छोटा करो (ज़ूम 1x से कम) या नीचे वाला switch चालू करो, तब किनारों पर यह background दिखेगा। Green screen हटाने के बाद पीछे का दृश्य भी यही बनेगा।", fontSize = 11.sp)
+                        Text("🌄 Background (behind the video)", style = MaterialTheme.typography.titleSmall)
+                        Text("Make the video smaller (zoom below 1x) or turn on the switch below, then this background shows at the edges. It is also the scene behind after green screen removal.", fontSize = 11.sp)
                         Spacer(Modifier.height(4.dp))
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(
@@ -3622,66 +3647,61 @@ fun Editor(speak: (String) -> Unit) {
                                 )
                             }
                         }
-                        Text(if (bgSel == 0) "कोई background नहीं (काला दिखेगा)" else if (bgSel > 0) "चुना: ${bgPresets[bgSel - 1].name}" else "चुना: आपकी फोटो", fontSize = 12.sp)
+                        Text(if (bgSel == 0) "No background (black shows)" else if (bgSel > 0) "Selected: ${bgPresets[bgSel - 1].name}" else "Selected: your photo", fontSize = 12.sp)
                         Spacer(Modifier.height(4.dp))
-                        OutlinedButton(onClick = { bgPicker.launch(arrayOf("image/*")) }) { Text("🖼 अपनी फोटो को background बनाओ") }
+                        OutlinedButton(onClick = { bgPicker.launch(arrayOf("image/*")) }) { Text("🖼 Use your own photo as background") }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Switch(checked = bgFit, onCheckedChange = { bgFit = it })
                             Spacer(Modifier.width(8.dp))
-                            Text("पूरा video दिखाओ, कटे नहीं (बाक़ी जगह background)", fontSize = 12.sp)
+                            Text("Show the whole video without cropping (background fills the rest)", fontSize = 12.sp)
                         }
-                        Text("यह 📐 साइज़ में 9:16 / 16:9 / 1:1 चुनने पर काम आता है। चालू हो तो video कटता नहीं, ऊपर-नीचे background भरता है। Export में भी लगेगा।", fontSize = 11.sp)
+                        Text("This helps when you pick 9:16 / 16:9 / 1:1 in 📐 Size. When on, the video is not cropped and the background fills top and bottom. It is applied in Export too.", fontSize = 11.sp)
                     }
                     "set" -> Part {
-                        Text("⚙ सेटिंग", style = MaterialTheme.typography.titleSmall)
+                        Text("⚙ Settings", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(4.dp))
-                        Text("भाषा / Language", fontSize = 13.sp)
-                        ChipRow(listOf("हिंदी", "English"), if (appEnglish) 1 else 0) {
-                            appEnglish = (it == 1)
-                            prefs.edit().putBoolean("en", appEnglish).apply()
-                        }
-                        Text("English में ज़्यादातर बटन और नाम बदलते हैं। लंबे समझाने वाले वाक्य हिंदी में रहेंगे। / English changes most buttons and labels.", fontSize = 11.sp)
+                        Text("The app language is English.", fontSize = 12.sp)
                         Spacer(Modifier.height(8.dp))
-                        Text("Export की quality (resolution)", fontSize = 13.sp)
+                        Text("Export quality (resolution)", fontSize = 13.sp)
                         ChipRow(resOpts, resVals.indexOf(expRes).coerceAtLeast(0)) {
                             expRes = resVals[it]
                             prefs.edit().putInt("expRes", expRes).apply()
                         }
-                        Text("कमज़ोर फ़ोन (कम RAM) पर 4K या 2K चुनोगे तो export अटक सकता है या app बंद हो सकता है। ऐसे में 720p या 1080p चुनो। \"मूल\" में video जिस size का है उसी में बनेगा। छोटे video को बड़ा करने से quality नहीं बढ़ती, सिर्फ़ file बड़ी होती है।", fontSize = 11.sp)
+                        Text("On a weak phone (low RAM) choosing 4K or 2K can make export hang or close the app. In that case choose 720p or 1080p. \"Original\" exports at the video's own size. Enlarging a small video does not improve quality, it only makes the file bigger.", fontSize = 11.sp)
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Switch(checked = smoothOn, onCheckedChange = { smoothOn = it; prefs.edit().putBoolean("smooth", it).apply() })
                             Spacer(Modifier.width(8.dp))
-                            Text("⚡ बड़े video स्मूद चलाओ (Smooth mode)", fontSize = 13.sp)
+                            Text("⚡ Play big videos smoothly (Smooth mode)", fontSize = 13.sp)
                         }
-                        Text("1080p, 2K, 4K video जोड़ते ही ऐप पीछे अपने आप हल्का 720p copy बना लेता है और edit उसी पर चलता है, इसलिए फ़ोन अटकता नहीं। Export हमेशा असली बड़ी quality से बनता है। copy बनने में कुछ समय लगता है, तब तक असली video चलेगा।", fontSize = 11.sp)
+                        Text("When you add a 1080p, 2K or 4K video, the app quietly makes a light 720p copy in the background and edits on that, so the phone does not hang. Export is always made from the original high quality. It takes some time to make the copy; until then the original plays.", fontSize = 11.sp)
                     }
                     "tts" -> Part {
-                        Text("🗣 लिखो → आवाज़ बनाओ (Text to Speech)", style = MaterialTheme.typography.titleSmall)
-                        Text("टेक्स्ट लिखो, ऐप खुद बोलकर आवाज़ बना देगा। बिना माइक के voice-over। पीली लाइन जहाँ है वहीं से आवाज़ शुरू होगी।", fontSize = 11.sp)
+                        Text("🗣 Text to Speech", style = MaterialTheme.typography.titleSmall)
+                        Text("Type any text and the app speaks it to make a voice. A voice-over without a mic. The voice starts from where the yellow line is.", fontSize = 11.sp)
                         OutlinedTextField(value = ttsText, onValueChange = { ttsText = it },
-                            label = { Text("जो बुलवाना है वो लिखो") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5)
-                        Text("भाषा", fontSize = 12.sp)
-                        ChipRow(listOf("हिंदी", "English"), ttsLang) { ttsLang = it }
-                        Text("बोलने की गति", fontSize = 12.sp)
-                        ChipRow(listOf("धीमी", "सामान्य", "तेज़", "बहुत तेज़"), ttsSpeed) { ttsSpeed = it }
+                            label = { Text("Type what should be spoken") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5)
+                        Text("Language", fontSize = 12.sp)
+                        ChipRow(listOf("Hindi", "English"), ttsLang) { ttsLang = it }
+                        Text("Speaking speed", fontSize = 12.sp)
+                        ChipRow(listOf("Slow", "Normal", "Fast", "Very fast"), ttsSpeed) { ttsSpeed = it }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Switch(checked = ttsAddTitle, onCheckedChange = { ttsAddTitle = it })
                             Spacer(Modifier.width(8.dp))
-                            Text("यही टेक्स्ट स्क्रीन पर टाइटल भी बनाओ", fontSize = 12.sp)
+                            Text("Also make this text a title on the screen", fontSize = 12.sp)
                         }
                         Spacer(Modifier.height(4.dp))
                         Button(enabled = !audioBusy && !recording && ttsText.isNotBlank() && clips.isNotEmpty(), onClick = {
-                            if (!ttsOk) { status = "बोलने वाला engine अभी तैयार नहीं, थोड़ी देर बाद दबाओ" }
+                            if (!ttsOk) { status = "The speech engine is not ready yet, press again in a moment" }
                             else {
                                 val loc = if (ttsLang == 0) Locale("hi", "IN") else Locale("en", "IN")
                                 val lr = tts.setLanguage(loc)
                                 if (lr == android.speech.tts.TextToSpeech.LANG_MISSING_DATA || lr == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) {
-                                    status = "फ़ोन में ${if (ttsLang == 0) "हिंदी" else "English"} आवाज़ नहीं है। Settings → भाषा → Text-to-speech में Google की आवाज़ डाउनलोड करो"
+                                    status = "No ${if (ttsLang == 0) "Hindi" else "English"} voice on this phone. Go to Settings → Language → Text-to-speech and download Google's voice"
                                 } else {
                                     tts.setSpeechRate(floatArrayOf(0.75f, 1f, 1.25f, 1.5f)[ttsSpeed])
                                     audioBusy = true
-                                    status = "आवाज़ बन रही है…"
+                                    status = "Making the voice…"
                                     val txt = ttsText.trim()
                                     val startAt = posNow
                                     val addT = ttsAddTitle
@@ -3697,7 +3717,7 @@ fun Editor(speak: (String) -> Unit) {
                                             })
                                             val rc = tts.synthesizeToFile(txt, android.os.Bundle(), tmp, "cutkaro_tts")
                                             val okSyn = if (rc == android.speech.tts.TextToSpeech.SUCCESS) (kotlinx.coroutines.withTimeoutOrNull(60000L) { done.await() } ?: false) else false
-                                            if (!okSyn || !tmp.exists()) { status = "आवाज़ नहीं बन पाई"; }
+                                            if (!okSyn || !tmp.exists()) { status = "Could not make the voice"; }
                                             else {
                                                 val nf = File(ctx.filesDir, "voice_${System.currentTimeMillis()}.wav")
                                                 val durMsOut = withContext(Dispatchers.Default) {
@@ -3711,25 +3731,25 @@ fun Editor(speak: (String) -> Unit) {
                                                     }
                                                 }
                                                 tmp.delete()
-                                                if (durMsOut <= 0) { status = "आवाज़ पढ़ी नहीं जा सकी" }
+                                                if (durMsOut <= 0) { status = "Could not read the voice" }
                                                 else {
                                                     voice?.delete(); voiceBackup?.delete(); voiceBackup = null
                                                     voice = nf; voiceStart = startAt; voiceDur = durMsOut; voiceVer++
                                                     if (addT) titles = titles + Title(txt, startAt, durMsOut.coerceAtLeast(1000L), 1)
-                                                    status = "आवाज़ बन गई ✅ — नीला पट्टा timeline में है"
+                                                    status = "Voice ready ✅ — the blue bar is in the timeline"
                                                 }
                                             }
-                                        } catch (e: Throwable) { status = "गड़बड़: ${e.message}" }
+                                        } catch (e: Throwable) { status = "Error: ${e.message}" }
                                         audioBusy = false
                                     }
                                 }
                             }
-                        }) { Text(if (audioBusy) "⏳ रुको…" else "🗣 बोलकर आवाज़ बनाओ") }
-                        Text("नई आवाज़ पुरानी voice-over की जगह लेगी। बाद में 🎙 आवाज़ बदलो और गूंज भी लगा सकते हो, और 🤖 Auto कैप्शन भी चलेगा।", fontSize = 11.sp)
+                        }) { Text(if (audioBusy) "⏳ Wait…" else "🗣 Speak to make a voice") }
+                        Text("The new voice replaces the old voice-over. Afterwards you can also use 🎙 Change voice and add echo, and 🤖 Auto Caption will work too.", fontSize = 11.sp)
                     }
                     "sfx" -> Part {
-                        Text("🔊 साउंड इफ़ेक्ट", style = MaterialTheme.typography.titleSmall)
-                        Text("पीली लाइन जहाँ है वहाँ आवाज़ जुड़ेगी। पहले लाइन सही जगह रखो।", fontSize = 11.sp)
+                        Text("🔊 Sound effects", style = MaterialTheme.typography.titleSmall)
+                        Text("The sound is added where the yellow line is. Place the line in the right spot first.", fontSize = 11.sp)
                         ChipRow(sfxNames, sfxSel) { sfxSel = it }
                         Spacer(Modifier.height(4.dp))
                         Button(enabled = !audioBusy && clips.isNotEmpty(), onClick = {
@@ -3742,11 +3762,11 @@ fun Editor(speak: (String) -> Unit) {
                                     withContext(Dispatchers.Default) { renderSfxTrack(nl, tot, nf) }
                                     sfxFile?.delete()
                                     sfxList = nl; sfxFile = nf; sfxVer++
-                                    status = "${sfxNames[sfxSel]} जुड़ गया ✅"
-                                } catch (e: Throwable) { status = "गड़बड़: ${e.message}" }
+                                    status = "${sfxNames[sfxSel]} added ✅"
+                                } catch (e: Throwable) { status = "Error: ${e.message}" }
                                 audioBusy = false
                             }
-                        }) { Text("➕ यहाँ जोड़ो (${fmt(posNow)})") }
+                        }) { Text("➕ Add here (${fmt(posNow)})") }
                         Spacer(Modifier.height(6.dp))
                         sfxList.forEachIndexed { i, it ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3767,11 +3787,11 @@ fun Editor(speak: (String) -> Unit) {
                         }
                     }
                     "sil" -> Part {
-                        Text("🔇 चुप्पी हटाओ (Auto Jump-cut)", style = MaterialTheme.typography.titleSmall)
-                        Text("video में जहाँ कोई बोल नहीं रहा, वह चुप्पी अपने आप कट जाती है और बोलने वाले टुकड़े बचते हैं। लंबे video और कहानी के लिए बहुत काम का है।", fontSize = 11.sp)
+                        Text("🔇 Remove silence (Auto Jump-cut)", style = MaterialTheme.typography.titleSmall)
+                        Text("Wherever nobody is speaking in the video, the silence is cut automatically and only the speaking parts remain. Very useful for long videos and stories.", fontSize = 11.sp)
                         Spacer(Modifier.height(6.dp))
-                        Text("कितनी लंबी चुप्पी कटे", fontSize = 12.sp)
-                        ChipRow(listOf("0.4 सेकंड से ज़्यादा", "0.7 सेकंड से ज़्यादा", "1 सेकंड से ज़्यादा"), silSel) { silSel = it }
+                        Text("How long a silence to cut", fontSize = 12.sp)
+                        ChipRow(listOf("More than 0.4 sec", "More than 0.7 sec", "More than 1 sec"), silSel) { silSel = it }
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(enabled = !silBusy && sel >= 0, onClick = {
@@ -3779,7 +3799,7 @@ fun Editor(speak: (String) -> Unit) {
                                 val snap = clips
                                 val idxs = listOf(sel)
                                 silBusy = true
-                                status = "🔇 सुन रहा हूँ… रुको"
+                                status = "🔇 Listening… please wait"
                                 scope.launch {
                                     try {
                                         val res = withContext(Dispatchers.Default) {
@@ -3795,18 +3815,18 @@ fun Editor(speak: (String) -> Unit) {
                                             cur = cur.toMutableList().also { l -> l.removeAt(ci); l.addAll(ci, pieces) }
                                             made += pieces.size
                                         }
-                                        if (made == 0) status = "कोई चुप्पी नहीं मिली, या आवाज़ ही नहीं मिली"
-                                        else { clips = cur; status = "✅ $made टुकड़े बचे, चुप्पी कट गई" }
-                                    } catch (e: Throwable) { status = "नहीं हो पाया: ${e.message}" }
+                                        if (made == 0) status = "No silence found, or no speech found"
+                                        else { clips = cur; status = "✅ $made pieces left, silence cut" }
+                                    } catch (e: Throwable) { status = "Could not do it: ${e.message}" }
                                     silBusy = false
                                 }
-                            }) { Text(if (silBusy) "⏳ चल रहा है…" else "✂ चुनी clip से") }
+                            }) { Text(if (silBusy) "⏳ Working…" else "✂ From selected clip") }
                             Button(enabled = !silBusy && clips.isNotEmpty(), onClick = {
                                 val minMs = longArrayOf(400, 700, 1000)[silSel]
                                 val snap = clips
                                 val idxs = snap.indices.toList()
                                 silBusy = true
-                                status = "🔇 सुन रहा हूँ… रुको (लंबे video में कुछ मिनट लग सकते हैं)"
+                                status = "🔇 Listening… please wait (long videos can take a few minutes)"
                                 scope.launch {
                                     try {
                                         val res = withContext(Dispatchers.Default) {
@@ -3822,27 +3842,27 @@ fun Editor(speak: (String) -> Unit) {
                                             cur = cur.toMutableList().also { l -> l.removeAt(ci); l.addAll(ci, pieces) }
                                             made += pieces.size
                                         }
-                                        if (made == 0) status = "कोई चुप्पी नहीं मिली, या आवाज़ ही नहीं मिली"
-                                        else { clips = cur; status = "✅ $made टुकड़े बचे, चुप्पी कट गई" }
-                                    } catch (e: Throwable) { status = "नहीं हो पाया: ${e.message}" }
+                                        if (made == 0) status = "No silence found, or no speech found"
+                                        else { clips = cur; status = "✅ $made pieces left, silence cut" }
+                                    } catch (e: Throwable) { status = "Could not do it: ${e.message}" }
                                     silBusy = false
                                 }
-                            }) { Text("✂ सारे clips से") }
+                            }) { Text("✂ From all clips") }
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text("गलत लगे तो ऊपर ↶ दबाकर वापस ला सकते हो। टाइटल और फोटो का समय वही रहता है, इसलिए यह काम सबसे पहले करो और टाइटल/कैप्शन बाद में लगाओ।", fontSize = 11.sp)
+                        Text("If it looks wrong, press ↶ above to undo. Titles and photos keep their timing, so do this first and add titles / captions afterwards.", fontSize = 11.sp)
                     }
                     "exp" -> Part {
                         Text("⬇ Export", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
                         Button(onClick = { doExport() }, enabled = clips.isNotEmpty() && !exporting, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (exporting) "Export चल रहा है…" else "⬇ वीडियो बनाओ (Export)")
+                            Text(if (exporting) "Exporting…" else "⬇ Make video (Export)")
                         }
                         if (exporting) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
-                        Text("बनने के बाद video Movies/CutKaro में मिलेगा और आवाज़ आएगी।", fontSize = 11.sp)
-                        ExportExtras(expQ, { expQ = it; prefs.edit().putInt("expQ", it).apply() }, ctx, shareTick >= 0 && lastSavedUri != null, { status = "पहले एक video export करो" })
-                        Text("साइज़: ${formats[fmtSel]} • रंग: ${looks[lookSel]} • टाइटल: ${titles.size} • फोटो: ${pics.size}" +
-                            (if (music != null) " • संगीत ✓" else ""), fontSize = 11.sp)
+                        Text("After it is made, the video will be in Movies/CutKaro and a voice will announce it.", fontSize = 11.sp)
+                        ExportExtras(expQ, { expQ = it; prefs.edit().putInt("expQ", it).apply() }, ctx, shareTick >= 0 && lastSavedUri != null, { status = "First export a video" })
+                        Text("Size: ${formats[fmtSel]} • Color: ${looks[lookSel]} • Titles: ${titles.size} • Photos: ${pics.size}" +
+                            (if (music != null) " • Music ✓" else ""), fontSize = 11.sp)
                     }
                     else -> {}
                 }
@@ -3861,45 +3881,46 @@ fun Editor(speak: (String) -> Unit) {
                 fun pn(k: String) { panel = if (panel == k) "" else k }
                 when (cat) {
                     "edit" -> {
-                        ToolBtn("✂", "कटाई", panel == "cut") { pn("cut") }
-                        ToolBtn("⏩", "स्पीड", panel == "spd") { pn("spd") }
-                        ToolBtn("🎚", "आवाज़/ज़ूम", panel == "clipfx") { pn("clipfx") }
-                        ToolBtn("🔇", "चुप्पी हटाओ", panel == "sil") { pn("sil") }
-                        ToolBtn("🎬", "वीडियो जोड़ो", panel == "add") { pn("add") }
+                        ToolBtn("✂", "Cut", panel == "cut") { pn("cut") }
+                        ToolBtn("⏩", "Speed", panel == "spd") { pn("spd") }
+                        ToolBtn("🎚", "Volume/Zoom", panel == "clipfx") { pn("clipfx") }
+                        ToolBtn("🔇", "Remove silence", panel == "sil") { pn("sil") }
+                        ToolBtn("🎬", "Add video", panel == "add") { pn("add") }
                     }
                     "ovl" -> {
-                        ToolBtn("🖼", "फोटो/लोगो", panel == "ovl") { pn("ovl") }
-                        ToolBtn("🪟", "वीडियो ओवरले", panel == "pip") { pn("pip") }
-                        ToolBtn("😀", "स्टिकर", panel == "stk") { pn("stk") }
+                        ToolBtn("🖼", "Photo/Logo", panel == "ovl") { pn("ovl") }
+                        ToolBtn("🪟", "Video overlay", panel == "pip") { pn("pip") }
+                        ToolBtn("😀", "Sticker", panel == "stk") { pn("stk") }
+                        ToolBtn("✏", "Drawing", panel == "draw") { pn("draw") }
                     }
                     "text" -> {
-                        ToolBtn("🅣", "टाइटल", panel == "title") { pn("title") }
-                        ToolBtn("📋", "सूची", panel == "lst") { pn("lst") }
-                        ToolBtn("📝", "सबटाइटल", false) { subDlg = true }
+                        ToolBtn("🅣", "Title", panel == "title") { pn("title") }
+                        ToolBtn("📋", "List", panel == "lst") { pn("lst") }
+                        ToolBtn("📝", "Subtitle", false) { subDlg = true }
                     }
                     "audio" -> {
-                        ToolBtn("🎵", "संगीत/आवाज़", panel == "audio") { pn("audio") }
-                        ToolBtn("🎧", "स्टूडियो", panel == "astu") { pn("astu") }
-                        ToolBtn("🔊", "साउंड FX", panel == "sfx") { pn("sfx") }
-                        ToolBtn("🗣", "लिखो→बोलो", panel == "tts") { pn("tts") }
+                        ToolBtn("🎵", "Music/Voice", panel == "audio") { pn("audio") }
+                        ToolBtn("🎧", "Studio", panel == "astu") { pn("astu") }
+                        ToolBtn("🔊", "Sound FX", panel == "sfx") { pn("sfx") }
+                        ToolBtn("🗣", "Text→Speech", panel == "tts") { pn("tts") }
                     }
                     "ai" -> {
-                        ToolBtn("🤖", "Auto कैप्शन", panel == "cap") { pn("cap") }
+                        ToolBtn("🤖", "Auto caption", panel == "cap") { pn("cap") }
                         ToolBtn("⚡", "Auto YouTube", false) {
-                            if (clips.isNotEmpty()) autoDlg = true else status = "पहले वीडियो जोड़ो"
+                            if (clips.isNotEmpty()) autoDlg = true else status = "Add a video first"
                         }
-                        ToolBtn("🖼", "थंबनेल", panel == "thumb") { pn("thumb") }
-                        ToolBtn("🚀", "प्रीसेट", panel == "pre") { pn("pre") }
+                        ToolBtn("🖼", "Thumbnail", panel == "thumb") { pn("thumb") }
+                        ToolBtn("🚀", "Presets", panel == "pre") { pn("pre") }
                     }
                     "fx" -> {
-                        ToolBtn("🎨", "रंग", panel == "look") { pn("look") }
-                        ToolBtn("🌄", "बैकग्राउंड", panel == "bg") { pn("bg") }
-                        ToolBtn("🟩", "ग्रीन स्क्रीन", panel == "chroma") { pn("chroma") }
+                        ToolBtn("🎨", "Color", panel == "look") { pn("look") }
+                        ToolBtn("🌄", "Background", panel == "bg") { pn("bg") }
+                        ToolBtn("🟩", "Green screen", panel == "chroma") { pn("chroma") }
                         ToolBtn("🪟", "PiP", panel == "pip") { pn("pip") }
-                        ToolBtn("✨", "फेड", panel == "fx") { pn("fx") }
-                        ToolBtn("🎞", "ट्रांज़िशन", panel == "trans") { pn("trans") }
-                        ToolBtn("🎬", "सिनेमा/बॉर्डर", panel == "deco") { pn("deco") }
-                        ToolBtn("📐", "साइज़", panel == "fmt") { pn("fmt") }
+                        ToolBtn("✨", "Fade", panel == "fx") { pn("fx") }
+                        ToolBtn("🎞", "Transition", panel == "trans") { pn("trans") }
+                        ToolBtn("🎬", "Cinema/Border", panel == "deco") { pn("deco") }
+                        ToolBtn("📐", "Size", panel == "fmt") { pn("fmt") }
                     }
                     else -> {}
                 }
@@ -3911,12 +3932,12 @@ fun Editor(speak: (String) -> Unit) {
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             fun ct(k: String) { cat = if (cat == k) "" else k; panel = "" }
-            ToolBtn("✂", "एडिट", cat == "edit") { ct("edit") }
-            ToolBtn("🖼", "ओवरले", cat == "ovl") { ct("ovl") }
-            ToolBtn("🅣", "टेक्स्ट", cat == "text") { ct("text") }
-            ToolBtn("🎵", "ऑडियो", cat == "audio") { ct("audio") }
+            ToolBtn("✂", "Edit", cat == "edit") { ct("edit") }
+            ToolBtn("🖼", "Overlay", cat == "ovl") { ct("ovl") }
+            ToolBtn("🅣", "Text", cat == "text") { ct("text") }
+            ToolBtn("🎵", "Audio", cat == "audio") { ct("audio") }
             ToolBtn("🤖", "AI", cat == "ai") { ct("ai") }
-            ToolBtn("🎨", "इफ़ेक्ट", cat == "fx") { ct("fx") }
+            ToolBtn("🎨", "Effects", cat == "fx") { ct("fx") }
         }
     }
 }

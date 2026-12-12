@@ -44,8 +44,8 @@ fun emojiFile(ctx: Context, e: String): File {
 
 @Composable
 fun StickerPanel(ctx: Context, onPick: (File, String) -> Unit) {
-    Text("😀 स्टिकर / Emoji", style = MaterialTheme.typography.titleSmall)
-    Text("किसी emoji पर टैप करो, वह playhead (पीली लाइन) वाली जगह से 3 सेकंड के लिए video पर लग जाएगा। फिर preview में उँगली से खींचकर हिलाओ और दो उँगली से बड़ा-छोटा करो।", fontSize = 11.sp)
+    Text("😀 Stickers / Emoji", style = MaterialTheme.typography.titleSmall)
+    Text("Tap an emoji and it is placed on the video for 3 seconds from the playhead (yellow line). Then drag it in the preview with your finger and pinch with two fingers to resize.", fontSize = 11.sp)
     Spacer(Modifier.height(6.dp))
     for (row in emojiList.chunked(6)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {

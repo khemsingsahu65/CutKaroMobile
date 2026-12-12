@@ -38,18 +38,18 @@ fun ClipBar(
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically
     ) {
         Text("🎞 $number", fontSize = 12.sp, color = Color.White)
-        QBtn("🗑 हटाओ", true) { onDelete() }
-        QBtn("✂ यहाँ काटो") { if (canSplit) onSplit() }
-        QBtn("⧉ कॉपी") { onCopy() }
-        QBtn("🔍＋ बड़ा") { onChange(c.copy(zoom = (c.zoom + 0.2f).coerceAtMost(3f))) }
-        QBtn("🔍－ छोटा") { onChange(c.copy(zoom = (c.zoom - 0.2f).coerceAtLeast(1f))) }
-        QBtn("⏩ तेज़") { onChange(c.copy(speed = (c.speed + 0.25f).coerceAtMost(4f))) }
-        QBtn("⏪ धीमा") { onChange(c.copy(speed = (c.speed - 0.25f).coerceAtLeast(0.25f))) }
-        QBtn(if (c.mute) "🔊 आवाज़" else "🔇 म्यूट") { onChange(c.copy(mute = !c.mute)) }
-        QBtn("↻ घुमाओ") { onChange(c.copy(rot = (c.rot + 90) % 360)) }
-        QBtn("⇋ पलटो") { onChange(c.copy(flip = !c.flip)) }
-        if (hasLeft) QBtn("◀ आगे भेजो") { onLeft() }
-        if (hasRight) QBtn("पीछे भेजो ▶") { onRight() }
-        QBtn("⚙ और") { onMore() }
+        QBtn("🗑 Delete", true) { onDelete() }
+        QBtn("✂ Split here") { if (canSplit) onSplit() }
+        QBtn("⧉ Copy") { onCopy() }
+        QBtn("🔍＋ Bigger") { onChange(c.copy(zoom = (c.zoom + 0.2f).coerceAtMost(3f))) }
+        QBtn("🔍－ Smaller") { onChange(c.copy(zoom = (c.zoom - 0.2f).coerceAtLeast(1f))) }
+        QBtn("⏩ Faster") { onChange(c.copy(speed = (c.speed + 0.25f).coerceAtMost(4f))) }
+        QBtn("⏪ Slower") { onChange(c.copy(speed = (c.speed - 0.25f).coerceAtLeast(0.25f))) }
+        QBtn(if (c.mute) "🔊 Sound" else "🔇 Mute") { onChange(c.copy(mute = !c.mute)) }
+        QBtn("↻ Rotate") { onChange(c.copy(rot = (c.rot + 90) % 360)) }
+        QBtn("⇋ Flip") { onChange(c.copy(flip = !c.flip)) }
+        if (hasLeft) QBtn("◀ Move earlier") { onLeft() }
+        if (hasRight) QBtn("Move later ▶") { onRight() }
+        QBtn("⚙ More") { onMore() }
     }
 }

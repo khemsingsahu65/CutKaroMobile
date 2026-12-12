@@ -12,7 +12,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlaySettings
 
-val transNames = listOf("कोई नहीं", "⚫ काला dip (छोटा)", "⚫ काला dip (लंबा)", "⚪ सफ़ेद flash (तेज़)", "⚪ सफ़ेद flash (धीमा)")
+val transNames = listOf("None", "⚫ Black dip (short)", "⚫ Black dip (long)", "⚪ White flash (fast)", "⚪ White flash (slow)")
 val transHalfMs = longArrayOf(0L, 250L, 600L, 150L, 450L)
 val transColors = intArrayOf(0, 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt())
 
@@ -63,9 +63,9 @@ class TransOverlay(private val bounds: List<Long>, private val half: Long, priva
 
 @Composable
 fun TransPanel(sel: Int, clipCount: Int, onSel: (Int) -> Unit) {
-    Text("🎞 ट्रांज़िशन (दो clips के जोड़ पर)", style = MaterialTheme.typography.titleSmall)
-    Text("जहाँ एक clip खत्म होकर दूसरी शुरू होती है, वहाँ झटका नहीं लगता — परदा धीरे से गहरा होकर साफ़ हो जाता है। preview में भी दिखता है और export में भी।", fontSize = 11.sp)
+    Text("🎞 Transition (where two clips join)", style = MaterialTheme.typography.titleSmall)
+    Text("Where one clip ends and the next begins there is no sudden jump — the screen slowly darkens and clears again. Shown in the preview and in the export.", fontSize = 11.sp)
     Spacer(Modifier.height(6.dp))
     ChipRow(transNames, sel, onSel)
-    if (clipCount < 2) Text("ध्यान दो: ट्रांज़िशन के लिए कम से कम 2 clips चाहिए।", fontSize = 11.sp)
+    if (clipCount < 2) Text("Note: a transition needs at least 2 clips.", fontSize = 11.sp)
 }

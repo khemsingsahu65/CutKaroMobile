@@ -174,10 +174,10 @@ fun NudgePad(onMove: (Float, Float) -> Unit, onSize: (Float) -> Unit, onRot: (Fl
             }
         }
         Column {
-            Text("▲▼◀▶ जगह", fontSize = 11.sp)
-            Text("＋－ साइज़", fontSize = 11.sp)
-            Text("↺↻ घुमाओ", fontSize = 11.sp)
-            Text("दबाए रखो = तेज़", fontSize = 11.sp)
+            Text("▲▼◀▶ move", fontSize = 11.sp)
+            Text("＋－ size", fontSize = 11.sp)
+            Text("↺↻ rotate", fontSize = 11.sp)
+            Text("hold = faster", fontSize = 11.sp)
         }
     }
 }

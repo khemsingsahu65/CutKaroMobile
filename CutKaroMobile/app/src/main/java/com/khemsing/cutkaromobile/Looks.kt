@@ -15,8 +15,8 @@ import androidx.media3.effect.RgbAdjustment
 import androidx.media3.effect.RgbFilter
 
 val looks13 = listOf(
-    "सामान्य", "चमकीला", "कॉन्ट्रास्ट", "गर्म रंग", "ब्लैक-व्हाइट",
-    "ठंडा", "विंटेज", "सिनेमैटिक", "वाइब्रेंट", "फीका (Faded)", "ड्रामा", "सेपिया", "नियॉन"
+    "Normal", "Bright", "Contrast", "Warm", "Black & White",
+    "Cool", "Vintage", "Cinematic", "Vibrant", "Faded", "Drama", "Sepia", "Neon"
 )
 
 /** k: 0..1 — फ़िल्टर की ताकत। preview और export दोनों में यही इस्तेमाल होता है */
@@ -45,12 +45,12 @@ fun lookEffects(sel: Int, k: Float): List<Effect> {
 
 @Composable
 fun LookPanel(sel: Int, k: Float, onSel: (Int) -> Unit, onK: (Float) -> Unit) {
-    Text("🎨 रंग / Look — preview में तुरंत दिखता है", style = MaterialTheme.typography.titleSmall)
+    Text("🎨 Color / Look — shows instantly in the preview", style = MaterialTheme.typography.titleSmall)
     Spacer(Modifier.height(6.dp))
     ChipRow(looks13, sel, onSel)
     if (sel != 0) {
         Spacer(Modifier.height(6.dp))
-        Text("ताकत: ${(k * 100).toInt()}%", fontSize = 12.sp)
+        Text("Strength: ${(k * 100).toInt()}%", fontSize = 12.sp)
         Slider(value = k, valueRange = 0.1f..1f, onValueChange = onK)
     }
 }

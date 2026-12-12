@@ -229,22 +229,22 @@ fun PipPanel(pips: SnapshotStateList<PipState>, selIdx: Int, onSel: (Int) -> Uni
             n.y = 0.85f - (k / 2) * 0.5f
             pips.add(n)
             onSel(pips.size - 1)
-            setStatus("वीडियो ओवरले जुड़ गया — preview में उँगली से हिलाओ")
+            setStatus("Video overlay added — move it in the preview with your finger")
         }
     }
-    Text("🪟 वीडियो ओवरले (जितने चाहो उतने)", style = MaterialTheme.typography.titleSmall)
-    Text("मुख्य video के ऊपर छोटी दूसरी video। हर ओवरले को अलग समय और अलग जगह पर लगा सकते हो।", fontSize = 11.sp)
+    Text("🪟 Video overlay (as many as you want)", style = MaterialTheme.typography.titleSmall)
+    Text("A small second video over the main video. Each overlay can be placed at its own time and position.", fontSize = 11.sp)
     Spacer(Modifier.height(6.dp))
-    Button(onClick = { picker.launch(arrayOf("video/*")) }) { Text("➕ नया ओवरले video जोड़ो") }
+    Button(onClick = { picker.launch(arrayOf("video/*")) }) { Text("➕ Add new overlay video") }
     if (pips.isNotEmpty()) {
         Spacer(Modifier.height(4.dp))
-        Text("ओवरले चुनो (${pips.size})", fontSize = 12.sp)
+        Text("Choose overlay (${pips.size})", fontSize = 12.sp)
         ChipRow(pips.mapIndexed { i, q -> "${i + 1}. " + q.name.take(10) }, selIdx.coerceIn(0, pips.lastIndex)) { onSel(it) }
     }
     val p = pips.getOrNull(selIdx)
     if (p != null) {
         Spacer(Modifier.height(4.dp))
-        Text(p.name + "  (" + fmt(p.durMs) + ")  • शुरू " + fmt(p.startMs), fontSize = 11.sp)
+        Text(p.name + "  (" + fmt(p.durMs) + ")  • Start " + fmt(p.startMs), fontSize = 11.sp)
         Spacer(Modifier.height(4.dp))
         NudgePad(
             onMove = { dx, dy -> p.x = (p.x + dx * 2f).coerceIn(-1f, 1f); p.y = (p.y - dy * 2f).coerceIn(-1f, 1f) },
@@ -258,35 +258,35 @@ fun PipPanel(pips: SnapshotStateList<PipState>, selIdx: Int, onSel: (Int) -> Uni
             OutlinedButton(onClick = { p.x = 0f; p.y = 0f }) { Text("●", fontSize = 12.sp) }
             OutlinedButton(onClick = { p.x = -0.85f; p.y = 0.85f }) { Text("↙", fontSize = 12.sp) }
             OutlinedButton(onClick = { p.x = 0.85f; p.y = 0.85f }) { Text("↘", fontSize = 12.sp) }
-            OutlinedButton(onClick = { p.rot = 0f }) { Text("सीधा", fontSize = 12.sp) }
+            OutlinedButton(onClick = { p.rot = 0f }) { Text("Straight", fontSize = 12.sp) }
         }
-        Text("साइज़: ${(p.size * 100).toInt()}%", fontSize = 12.sp)
+        Text("Size: ${(p.size * 100).toInt()}%", fontSize = 12.sp)
         Slider(value = p.size, valueRange = 0.1f..1.5f, onValueChange = { p.size = it })
-        Text("पारदर्शिता (धुंधला): ${(p.alpha * 100).toInt()}%", fontSize = 12.sp)
+        Text("Transparency: ${(p.alpha * 100).toInt()}%", fontSize = 12.sp)
         Slider(value = p.alpha, valueRange = 0.1f..1f, onValueChange = { p.alpha = it })
-        Text("कब से शुरू: ${fmt(p.startMs)}", fontSize = 12.sp)
+        Text("Starts at: ${fmt(p.startMs)}", fontSize = 12.sp)
         Slider(value = p.startMs.toFloat(), valueRange = 0f..maxOf(totalMs - 500L, 1000L).toFloat(), onValueChange = { p.startMs = it.toLong() })
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { p.startMs = posMs.coerceIn(0L, maxOf(totalMs - 500L, 0L)) }) { Text("▶ पीली लाइन से शुरू", fontSize = 12.sp) }
-            OutlinedButton(onClick = { p.startMs = 0L }) { Text("0:00 से", fontSize = 12.sp) }
+            OutlinedButton(onClick = { p.startMs = posMs.coerceIn(0L, maxOf(totalMs - 500L, 0L)) }) { Text("▶ Start at yellow line", fontSize = 12.sp) }
+            OutlinedButton(onClick = { p.startMs = 0L }) { Text("From 0:00", fontSize = 12.sp) }
         }
-        Text("परत (कौन ऊपर रहे)", fontSize = 12.sp)
+        Text("Layer (which one stays on top)", fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { if (selIdx < pips.size - 1) { val t = pips.removeAt(selIdx); pips.add(selIdx + 1, t); onSel(selIdx + 1) } }) { Text("▲ ऊपर लाओ", fontSize = 12.sp) }
-            OutlinedButton(onClick = { if (selIdx > 0) { val t = pips.removeAt(selIdx); pips.add(selIdx - 1, t); onSel(selIdx - 1) } }) { Text("▼ नीचे भेजो", fontSize = 12.sp) }
+            OutlinedButton(onClick = { if (selIdx < pips.size - 1) { val t = pips.removeAt(selIdx); pips.add(selIdx + 1, t); onSel(selIdx + 1) } }) { Text("▲ Bring forward", fontSize = 12.sp) }
+            OutlinedButton(onClick = { if (selIdx > 0) { val t = pips.removeAt(selIdx); pips.add(selIdx - 1, t); onSel(selIdx - 1) } }) { Text("▼ Send back", fontSize = 12.sp) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(checked = p.mute, onCheckedChange = { p.mute = it })
             Spacer(Modifier.width(8.dp))
-            Text(if (p.mute) "इसकी आवाज़ बंद" else "इसकी आवाज़ चालू", fontSize = 13.sp)
+            Text(if (p.mute) "Its sound is off" else "Its sound is on", fontSize = 13.sp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick = {
                 val c = PipState(); c.uri = p.uri; c.name = p.name; c.durMs = p.durMs; c.startMs = p.startMs
                 c.size = p.size; c.x = (p.x - 0.2f).coerceIn(-1f, 1f); c.y = (p.y - 0.2f).coerceIn(-1f, 1f); c.rot = p.rot; c.mute = true; c.alpha = p.alpha
                 pips.add(c); onSel(pips.size - 1)
-            }) { Text("⧉ कॉपी", fontSize = 12.sp) }
-            OutlinedButton(onClick = { pips.removeAt(selIdx); onSel(if (pips.isEmpty()) -1 else minOf(selIdx, pips.lastIndex)) }) { Text("🗑 हटाओ", fontSize = 12.sp) }
+            }) { Text("⧉ Copy", fontSize = 12.sp) }
+            OutlinedButton(onClick = { pips.removeAt(selIdx); onSel(if (pips.isEmpty()) -1 else minOf(selIdx, pips.lastIndex)) }) { Text("🗑 Delete", fontSize = 12.sp) }
         }
     }
 }
