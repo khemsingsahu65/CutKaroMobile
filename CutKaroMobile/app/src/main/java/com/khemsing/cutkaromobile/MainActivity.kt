@@ -1798,6 +1798,7 @@ fun Editor(speak: (String) -> Unit) {
     var recStartMs by remember { mutableStateOf(0L) }
     val recorder = remember { VoiceRec() }
     var fadeInSel by remember { mutableIntStateOf(0) }
+    var transSel by remember { mutableIntStateOf(0) }
     var fadeOutSel by remember { mutableIntStateOf(0) }
     var srcAspect by remember { mutableFloatStateOf(16f / 9f) }
     val previewBmps = remember { mutableStateMapOf<String, Bitmap>() }
@@ -2326,6 +2327,7 @@ fun Editor(speak: (String) -> Unit) {
                     ovs.add(BgOverlay(pr?.c1 ?: 0, pr?.c2 ?: 0, if (bgSel < 0) bgImg else null, srcAspect, fmtSel == 0 || bgFit, rg))
                 }
                 if (titles.isNotEmpty() || imgs.isNotEmpty()) ovs.add(FrameOverlay(titles, imgs))
+                if (transSel > 0 && clips.size > 1) ovs.add(TransOverlay(clipBoundaries(clips), transHalfMs[transSel], transColors[transSel]))
                 if (fadeInSel > 0 || fadeOutSel > 0) ovs.add(FadeOverlay(totalMs, fadeMs[fadeInSel], fadeMs[fadeOutSel]))
                 if (ovs.isNotEmpty()) vfx.add(OverlayEffect(ImmutableList.copyOf(ovs)))
                 val compB = Composition.Builder(seqs).setEffects(Effects(listOf<AudioProcessor>(), vfx))
@@ -2626,6 +2628,10 @@ fun Editor(speak: (String) -> Unit) {
                 if (fi > 0 && posMs < fi) fa = 1f - posMs.toFloat() / fi
                 if (fo > 0 && posMs > totalMs - fo) fa = maxOf(fa, (posMs - (totalMs - fo)).toFloat() / fo)
                 if (fa > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = fa.coerceIn(0f, 1f))))
+                if (transSel > 0 && clips.size > 1) {
+                    val ta = transAlpha(posMs, clipBoundaries(clips), transHalfMs[transSel])
+                    if (ta > 0f) Box(Modifier.fillMaxSize().background(Color(transColors[transSel]).copy(alpha = ta.coerceIn(0f, 1f))))
+                }
             }
         }
         }
@@ -3246,6 +3252,7 @@ fun Editor(speak: (String) -> Unit) {
                         ChipRow(fadeOpts, fadeOutSel) { fadeOutSel = it }
                         Text("फेड सिर्फ़ Export में लगेगा, preview में नहीं दिखेगा।", fontSize = 11.sp)
                     }
+                    "trans" -> Part { TransPanel(transSel, clips.size) { transSel = it } }
                     "fmt" -> Part {
                         Text("📐 साइज़ / फ़ॉर्मेट", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
@@ -3865,6 +3872,7 @@ fun Editor(speak: (String) -> Unit) {
                         ToolBtn("🟩", "ग्रीन स्क्रीन", panel == "chroma") { pn("chroma") }
                         ToolBtn("🪟", "PiP", panel == "pip") { pn("pip") }
                         ToolBtn("✨", "फेड", panel == "fx") { pn("fx") }
+                        ToolBtn("🎞", "ट्रांज़िशन", panel == "trans") { pn("trans") }
                         ToolBtn("📐", "साइज़", panel == "fmt") { pn("fmt") }
                     }
                     else -> {}
