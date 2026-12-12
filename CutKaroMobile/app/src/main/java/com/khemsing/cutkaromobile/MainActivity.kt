@@ -1800,6 +1800,9 @@ fun Editor(speak: (String) -> Unit) {
     val recorder = remember { VoiceRec() }
     var fadeInSel by remember { mutableIntStateOf(0) }
     var transSel by remember { mutableIntStateOf(0) }
+    var decoLetter by remember { mutableIntStateOf(0) }
+    var decoVig by remember { mutableIntStateOf(0) }
+    var decoBorder by remember { mutableIntStateOf(0) }
     var fadeOutSel by remember { mutableIntStateOf(0) }
     var srcAspect by remember { mutableFloatStateOf(16f / 9f) }
     val previewBmps = remember { mutableStateMapOf<String, Bitmap>() }
@@ -2330,6 +2333,7 @@ fun Editor(speak: (String) -> Unit) {
                     val pr = if (bgSel > 0) bgPresets[bgSel - 1] else null
                     ovs.add(BgOverlay(pr?.c1 ?: 0, pr?.c2 ?: 0, if (bgSel < 0) bgImg else null, srcAspect, fmtSel == 0 || bgFit, rg))
                 }
+                if (decoLetter > 0 || decoVig > 0 || decoBorder > 0) ovs.add(DecoOverlay(decoLetter, decoVig, decoBorder))
                 if (titles.isNotEmpty() || imgs.isNotEmpty()) ovs.add(FrameOverlay(titles, imgs))
                 if (transSel > 0 && clips.size > 1) ovs.add(TransOverlay(clipBoundaries(clips), transHalfMs[transSel], transColors[transSel]))
                 if (fadeInSel > 0 || fadeOutSel > 0) ovs.add(FadeOverlay(totalMs, fadeMs[fadeInSel], fadeMs[fadeOutSel]))
@@ -2563,6 +2567,7 @@ fun Editor(speak: (String) -> Unit) {
                         }
                     }
                 }
+                if (decoLetter > 0 || decoVig > 0 || decoBorder > 0) DecoPreview(decoLetter, decoVig, decoBorder, Modifier.fillMaxSize())
                 // फोटो / लोगो
                 val bwPx = with(density) { bw.toPx() }
                 val bhPx = with(density) { bh.toPx() }
@@ -3268,6 +3273,7 @@ fun Editor(speak: (String) -> Unit) {
                         Text("फेड सिर्फ़ Export में लगेगा, preview में नहीं दिखेगा।", fontSize = 11.sp)
                     }
                     "trans" -> Part { TransPanel(transSel, clips.size) { transSel = it } }
+                    "deco" -> Part { DecoPanel(decoLetter, decoVig, decoBorder, { decoLetter = it }, { decoVig = it }, { decoBorder = it }) }
                     "fmt" -> Part {
                         Text("📐 साइज़ / फ़ॉर्मेट", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
@@ -3888,6 +3894,7 @@ fun Editor(speak: (String) -> Unit) {
                         ToolBtn("🪟", "PiP", panel == "pip") { pn("pip") }
                         ToolBtn("✨", "फेड", panel == "fx") { pn("fx") }
                         ToolBtn("🎞", "ट्रांज़िशन", panel == "trans") { pn("trans") }
+                        ToolBtn("🎬", "सिनेमा/बॉर्डर", panel == "deco") { pn("deco") }
                         ToolBtn("📐", "साइज़", panel == "fmt") { pn("fmt") }
                     }
                     else -> {}
