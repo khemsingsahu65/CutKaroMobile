@@ -159,7 +159,7 @@ val voicePitchValues = listOf(0.65f, 0.8f, 1f, 1.25f, 1.5f, 1.8f)
 val echoLabels = listOf("हल्की गूंज", "कमरा (Room)", "हॉल (Reverb)", "गहरी गूंज")
 val fadeOpts = listOf("बंद", "0.5 सेकंड", "1 सेकंड", "2 सेकंड")
 val fadeMs = listOf(0L, 500L, 1000L, 2000L)
-val looks = listOf("सामान्य", "चमकीला", "कॉन्ट्रास्ट", "गर्म रंग", "ब्लैक-व्हाइट")
+val looks = looks13
 val formats = listOf("मूल", "16:9 YouTube", "9:16 Shorts", "1:1 चौकोर")
 
 fun srcLen(c: Clip): Long = c.endMs - c.startMs
@@ -1716,7 +1716,8 @@ fun Editor(speak: (String) -> Unit) {
     var musicName by remember { mutableStateOf(saved?.musicName ?: "") }
     var musicVol by remember { mutableFloatStateOf(saved?.vol ?: 0.5f) }
     var fmtSel by remember { mutableIntStateOf(saved?.fmt ?: 0) }
-    var lookSel by remember { mutableIntStateOf(saved?.look ?: 0) }
+    var lookSel by remember { mutableIntStateOf((saved?.look ?: 0).coerceIn(0, looks13.lastIndex)) }
+    var lookK by remember { mutableFloatStateOf(1f) }
     var hist by remember { mutableStateOf(listOf(Snap(clips, titles, pics))) }
     var redoStack by remember { mutableStateOf(listOf<Snap>()) }
     var cat by remember { mutableStateOf("") }
@@ -1804,9 +1805,10 @@ fun Editor(speak: (String) -> Unit) {
 
     val player = remember { ExoPlayer.Builder(ctx).build() }
     var effUsed by remember { mutableStateOf(false) }
-    LaunchedEffect(chromaOn, chromaKeySel, chromaSim, bgSel) {
+    LaunchedEffect(chromaOn, chromaKeySel, chromaSim, bgSel, lookSel, lookK) {
         try {
-            if (chromaOn) { player.setVideoEffects(listOf<Effect>(chromaEffect())); effUsed = true }
+            val pe = (if (chromaOn) listOf<Effect>(chromaEffect()) else listOf<Effect>()) + lookEffects(lookSel, lookK)
+            if (pe.isNotEmpty()) { player.setVideoEffects(pe); effUsed = true }
             else if (effUsed) { player.setVideoEffects(listOf<Effect>()); effUsed = false }
         } catch (e: Throwable) {
             status = "ग्रीन स्क्रीन preview नहीं चला: ${e.javaClass.simpleName}"
@@ -2302,12 +2304,7 @@ fun Editor(speak: (String) -> Unit) {
                     val hh = if (portrait) (expRes * 16 / 9) else expRes
                     vfx.add(Presentation.createForHeight(hh - (hh % 2)))
                 }
-                when (lookSel) {
-                    1 -> vfx.add(Brightness(0.12f))
-                    2 -> vfx.add(Contrast(0.25f))
-                    3 -> vfx.add(RgbAdjustment.Builder().setRedScale(1.12f).setBlueScale(0.9f).build())
-                    4 -> vfx.add(RgbFilter.createGrayscaleFilter())
-                }
+                vfx.addAll(lookEffects(lookSel, lookK))
                 val ovs = mutableListOf<TextureOverlay>()
                 if (bgSel != 0) {
                     val rg = mutableListOf<Triple<Long, Long, Float>>()
@@ -3106,9 +3103,7 @@ fun Editor(speak: (String) -> Unit) {
                         }
                     }
                     "look" -> Part {
-                        Text("🎨 रंग / Look (Export में लगेगा)", style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(6.dp))
-                        ChipRow(looks, lookSel) { lookSel = it }
+                        LookPanel(lookSel, lookK, { lookSel = it }) { lookK = it }
                     }
                     "cap" -> Part {
                         Text("🤖 Auto Caption (रिकॉर्डिंग / video से अपने आप)", style = MaterialTheme.typography.titleSmall)
