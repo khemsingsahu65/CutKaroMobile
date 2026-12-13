@@ -1803,6 +1803,8 @@ fun Editor(speak: (String) -> Unit) {
     var fadeInSel by remember { mutableIntStateOf(0) }
     var transSel by remember { mutableIntStateOf(0) }
     var decoLetter by remember { mutableIntStateOf(0) }
+    val maskS = remember { MaskState() }
+    val tick = remember { TickerState() }
     var drawOpen by remember { mutableStateOf(false) }
     var drawFrame by remember { mutableStateOf<Bitmap?>(null) }
     var decoVig by remember { mutableIntStateOf(0) }
@@ -2337,8 +2339,10 @@ fun Editor(speak: (String) -> Unit) {
                     val pr = if (bgSel > 0) bgPresets[bgSel - 1] else null
                     ovs.add(BgOverlay(pr?.c1 ?: 0, pr?.c2 ?: 0, if (bgSel < 0) bgImg else null, srcAspect, fmtSel == 0 || bgFit, rg))
                 }
+                if (maskS.shape > 0) { val mpr = if (bgSel > 0) bgPresets[bgSel - 1] else null; ovs.add(MaskOverlay(maskS.shape, maskS.size, maskS.text, maskS.outline, mpr?.c1 ?: 0xFF000000.toInt(), mpr?.c2 ?: 0xFF000000.toInt())) }
                 if (decoLetter > 0 || decoVig > 0 || decoBorder > 0) ovs.add(DecoOverlay(decoLetter, decoVig, decoBorder))
                 if (titles.isNotEmpty() || imgs.isNotEmpty()) ovs.add(FrameOverlay(titles, imgs))
+                if (tick.on && tick.text.isNotBlank()) ovs.add(TickerOverlay(tick.cfg()))
                 if (transSel > 0 && clips.size > 1) ovs.add(TransOverlay(clipBoundaries(clips), transHalfMs[transSel], transColors[transSel]))
                 if (fadeInSel > 0 || fadeOutSel > 0) ovs.add(FadeOverlay(totalMs, fadeMs[fadeInSel], fadeMs[fadeOutSel]))
                 if (ovs.isNotEmpty()) vfx.add(OverlayEffect(ImmutableList.copyOf(ovs)))
@@ -2580,6 +2584,7 @@ fun Editor(speak: (String) -> Unit) {
                         }
                     }
                 }
+                if (maskS.shape > 0) { val mpr = if (bgSel > 0) bgPresets[bgSel - 1] else null; MaskPreview(maskS, ar, mpr?.c1 ?: 0xFF000000.toInt(), mpr?.c2 ?: 0xFF000000.toInt(), Modifier.fillMaxSize()) }
                 if (decoLetter > 0 || decoVig > 0 || decoBorder > 0) DecoPreview(decoLetter, decoVig, decoBorder, Modifier.fillMaxSize())
                 // फोटो / लोगो
                 val bwPx = with(density) { bw.toPx() }
@@ -2645,6 +2650,7 @@ fun Editor(speak: (String) -> Unit) {
                         style = if (st.outline) TextStyle(shadow = Shadow(Color.Black, blurRadius = 8f)) else TextStyle.Default
                     )
                 }
+                TickerPreview(tick, posMs, bh, ar)
                 // फेड (live)
                 val fi = fadeMs[fadeInSel]
                 val fo = fadeMs[fadeOutSel]
@@ -3301,6 +3307,8 @@ fun Editor(speak: (String) -> Unit) {
                         }) { Text("✏ Start drawing here") }
                         if (sel < 0) Text("Add a video first.", fontSize = 11.sp)
                     }
+                    "mask" -> Part { MaskPanel(maskS) }
+                    "ticker" -> Part { TickerPanel(tick, posMs) }
                     "deco" -> Part { DecoPanel(decoLetter, decoVig, decoBorder, { decoLetter = it }, { decoVig = it }, { decoBorder = it }) }
                     "fmt" -> Part {
                         Text("📐 Size / Format", style = MaterialTheme.typography.titleSmall)
@@ -3896,6 +3904,7 @@ fun Editor(speak: (String) -> Unit) {
                     "text" -> {
                         ToolBtn("🅣", "Title", panel == "title") { pn("title") }
                         ToolBtn("📋", "List", panel == "lst") { pn("lst") }
+                        ToolBtn("📰", "News Ticker", panel == "ticker") { pn("ticker") }
                         ToolBtn("📝", "Subtitle", false) { subDlg = true }
                     }
                     "audio" -> {
@@ -3920,6 +3929,7 @@ fun Editor(speak: (String) -> Unit) {
                         ToolBtn("✨", "Fade", panel == "fx") { pn("fx") }
                         ToolBtn("🎞", "Transition", panel == "trans") { pn("trans") }
                         ToolBtn("🎬", "Cinema/Border", panel == "deco") { pn("deco") }
+                        ToolBtn("🎭", "Mask", panel == "mask") { pn("mask") }
                         ToolBtn("📐", "Size", panel == "fmt") { pn("fmt") }
                     }
                     else -> {}
