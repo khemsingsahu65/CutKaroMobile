@@ -208,6 +208,7 @@ fun aspectOf(ctx: Context, uri: Uri): Float = try {
 fun fmt(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
 
 val thumbCache = ConcurrentHashMap<String, Bitmap>()
+val thumbGate = kotlinx.coroutines.sync.Semaphore(3)
 
 fun loadThumb(ctx: Context, uri: Uri, atMs: Long): Bitmap? = try {
     val r = MediaMetadataRetriever()
@@ -238,7 +239,7 @@ fun Thumb(uri: Uri, atMs: Long, modifier: Modifier) {
     val key = uri.toString() + "@" + (atMs / 1000)
     val bmp by produceState<Bitmap?>(thumbCache[key], key) {
         if (value == null) {
-            value = withContext(Dispatchers.Default) { loadThumb(ctx, uri, atMs) }?.also { thumbCache[key] = it }
+            value = withContext(Dispatchers.IO) { thumbGate.withPermit { loadThumb(ctx, uri, atMs) } }?.also { thumbCache[key] = it }
         }
     }
     val b = bmp
@@ -1883,11 +1884,17 @@ fun Editor(speak: (String) -> Unit) {
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uris.forEach { keepAccess(ctx, it) }
-        val add = uris.map { Pair(it, nameOf(ctx, it)) }
-            .sortedWith { x, y -> natCompare(x.second, y.second) }
-            .map { Clip(it.first, it.second, durOf(ctx, it.first)) }
-            .filter { it.durMs > 0 }
-        clips = clips + add
+        status = "Adding ${uris.size} videos…"
+        scope.launch {
+            val add = withContext(Dispatchers.IO) {
+                uris.map { Pair(it, nameOf(ctx, it)) }
+                    .sortedWith { x, y -> natCompare(x.second, y.second) }
+                    .map { Clip(it.first, it.second, durOf(ctx, it.first)) }
+                    .filter { it.durMs > 0 }
+            }
+            clips = clips + add
+            status = "${add.size} videos added"
+        }
     }
     var folderVids by remember { mutableStateOf<List<FolderVideo>?>(null) }
     var addMenu by remember { mutableStateOf(false) }
@@ -1896,9 +1903,15 @@ fun Editor(speak: (String) -> Unit) {
     }
     folderVids?.let { fv ->
         FolderVideoDialog(fv, { sel ->
-            val add = sel.map { Clip(it.uri, it.name, durOf(ctx, it.uri)) }.filter { it.durMs > 0 }
-            clips = clips + add
             folderVids = null
+            status = "Adding ${sel.size} videos…"
+            scope.launch {
+                val add = withContext(Dispatchers.IO) {
+                    sel.map { Clip(it.uri, it.name, durOf(ctx, it.uri)) }.filter { it.durMs > 0 }
+                }
+                clips = clips + add
+                status = "${add.size} videos added"
+            }
         }, { folderVids = null })
     }
     if (addMenu) {
@@ -2800,7 +2813,7 @@ fun Editor(speak: (String) -> Unit) {
                 Row(Modifier.height(80.dp)) {
                     clips.forEachIndexed { i, c ->
                         val wDp = (lenOf(c) / 1000f * DP_PER_SEC).dp
-                        val n = Math.ceil((wDp.value / 54f).toDouble()).toInt().coerceIn(1, 8)
+                        val n = Math.ceil((wDp.value / 54f).toDouble()).toInt().coerceIn(1, if (clips.size > 12) 2 else 8)
                         Box(
                             Modifier.width(wDp).fillMaxHeight().padding(2.dp)
                                 .graphicsLayer { if (dragI == i) { translationX = dragDx; alpha = 0.75f; scaleY = 1.08f } }
