@@ -29,7 +29,25 @@ import kotlinx.coroutines.launch
 
 /** फोटो / स्टिकर: उँगली से खींचो, दो उँगली से बड़ा-छोटा-घुमाओ; चुनने पर कोनों के गोले (साइज़) और नीचे घुमाने वाला गोला */
 @Composable
-fun PicBox(p: Pic, bmp: Bitmap, bw: Dp, bh: Dp, selected: Boolean, onSelect: () -> Unit, onChange: (Pic) -> Unit) {
+val picAnimNames = listOf("None", "Fade", "Pop", "Slide from left", "Slide from bottom")
+
+/** [alpha, scale, dx (फ्रेम की चौड़ाई का हिस्सा), dy (ऊँचाई का हिस्सा)]: आने पर 0.5 सेकंड, जाते समय 0.4 सेकंड फेड */
+fun picAnim(anim: Int, ms: Long, start: Long, dur: Long): FloatArray {
+    val t = ((ms - start) / 500f).coerceIn(0f, 1f)
+    val e = ((start + dur - ms) / 400f).coerceIn(0f, 1f)
+    val k = 1f - (1f - t) * (1f - t) * (1f - t)
+    val a = minOf(k, e)
+    return when (anim) {
+        1 -> floatArrayOf(a, 1f, 0f, 0f)
+        2 -> floatArrayOf(a, 0.3f + 0.7f * k, 0f, 0f)
+        3 -> floatArrayOf(a, 1f, -(1f - k) * 0.6f, 0f)
+        4 -> floatArrayOf(a, 1f, 0f, (1f - k) * 0.5f)
+        else -> floatArrayOf(1f, 1f, 0f, 0f)
+    }
+}
+
+@Composable
+fun PicBox(p: Pic, bmp: Bitmap, bw: Dp, bh: Dp, selected: Boolean, onSelect: () -> Unit, animPos: Long = -1L, onChange: (Pic) -> Unit) {
     val dens = LocalDensity.current
     val m = 30.dp
     val pw = bw * p.size
@@ -63,7 +81,12 @@ fun PicBox(p: Pic, bmp: Bitmap, bw: Dp, bh: Dp, selected: Boolean, onSelect: () 
             Box(Modifier.fillMaxSize().padding(m)) {
                 Image(
                     bmp.asImageBitmap(), null,
-                    Modifier.fillMaxSize().graphicsLayer { scaleX = if (latest.flip) -1f else 1f; alpha = latest.alpha },
+                    Modifier.fillMaxSize().graphicsLayer {
+                        val an = if (animPos >= 0L && latest.anim != 0) picAnim(latest.anim, animPos, latest.startMs, latest.durMs) else floatArrayOf(1f, 1f, 0f, 0f)
+                        scaleX = (if (latest.flip) -1f else 1f) * an[1]; scaleY = an[1]
+                        alpha = latest.alpha * an[0]
+                        translationX = an[2] * bwPx; translationY = an[3] * bhPx
+                    },
                     contentScale = ContentScale.Fit
                 )
                 if (selected) Box(Modifier.fillMaxSize().border(1.5.dp, Color.White))
