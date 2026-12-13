@@ -1,6 +1,12 @@
 package com.khemsing.cutkaromobile
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color as AColor
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -12,9 +18,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlaySettings
 
-val transNames = listOf("None", "⚫ Black dip (short)", "⚫ Black dip (long)", "⚪ White flash (fast)", "⚪ White flash (slow)")
-val transHalfMs = longArrayOf(0L, 250L, 600L, 150L, 450L)
-val transColors = intArrayOf(0, 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt())
+val transNames = listOf("None", "⚫ Black dip (short)", "⚫ Black dip (long)", "⚪ White flash (fast)", "⚪ White flash (slow)", "🎭 Curtain", "◉ Iris circle", "▥ Blinds", "▶ Wipe", "🌓 Diagonal wipe")
+val transHalfMs = longArrayOf(0L, 250L, 600L, 150L, 450L, 500L, 650L, 600L, 500L, 550L)
+val transColors = intArrayOf(0, 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt())
 
 /** clips के जोड़ (cut points) का समय, ms में */
 fun clipBoundaries(clips: List<Clip>): List<Long> {
@@ -35,8 +41,47 @@ fun transAlpha(ms: Long, bounds: List<Long>, half: Long): Float {
     return a
 }
 
+/** आकार वाले transitions (5..9): c = 0..1 कितना परदा ढका है। preview और export दोनों यही इस्तेमाल करते हैं */
+fun drawTransShape(cv: Canvas, w: Float, h: Float, kind: Int, c: Float, color: Int) {
+    val pt = Paint(Paint.ANTI_ALIAS_FLAG)
+    pt.color = color
+    when (kind) {
+        5 -> { cv.drawRect(0f, 0f, w / 2f * c, h, pt); cv.drawRect(w - w / 2f * c, 0f, w, h, pt) }
+        6 -> {
+            val full = Path().apply { addRect(0f, 0f, w, h, Path.Direction.CW) }
+            val r = (1f - c) * kotlin.math.hypot(w, h) / 2f
+            val hole = Path().apply { addCircle(w / 2f, h / 2f, r, Path.Direction.CW) }
+            full.op(hole, Path.Op.DIFFERENCE)
+            cv.drawPath(full, pt)
+        }
+        7 -> {
+            val n = 8; val sw = w / n
+            for (i in 0 until n) cv.drawRect(i * sw, 0f, i * sw + sw * c, h, pt)
+        }
+        8 -> cv.drawRect(0f, 0f, w * c, h, pt)
+        9 -> {
+            val path = Path()
+            val d = (w + h) * c
+            path.moveTo(0f, 0f); path.lineTo(d.coerceAtMost(w), 0f)
+            if (d > w) { path.lineTo(w, (d - w).coerceAtMost(h)) }
+            path.lineTo(0f, d.coerceAtMost(h)); path.close()
+            cv.drawPath(path, pt)
+        }
+    }
+}
+
+fun transShapeBitmap(w: Int, h: Int, kind: Int, c: Float, color: Int): Bitmap {
+    val b = Bitmap.createBitmap(w.coerceAtLeast(2), h.coerceAtLeast(2), Bitmap.Config.ARGB_8888)
+    drawTransShape(Canvas(b), w.toFloat(), h.toFloat(), kind, c, color)
+    return b
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
-class TransOverlay(private val bounds: List<Long>, private val half: Long, private val color: Int) : BitmapOverlay() {
+class TransOverlay(private val bounds: List<Long>, private val half: Long, private val color: Int, private val kind: Int = 0) : BitmapOverlay() {
+    private val shaped = kind >= 5
+    private var flip = 0
+    private val bufs = arrayOfNulls<Bitmap>(2)
+    private var blank: Bitmap? = null
     private var w = 1280
     private var h = 720
     private var bmp: Bitmap? = null
@@ -48,6 +93,20 @@ class TransOverlay(private val bounds: List<Long>, private val half: Long, priva
     }
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        if (shaped) {
+            val c = transAlpha(presentationTimeUs / 1000, bounds, half)
+            if (c <= 0f) {
+                var bl = blank
+                if (bl == null) { bl = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); blank = bl }
+                return bl!!
+            }
+            flip = 1 - flip
+            var bb = bufs[flip]
+            if (bb == null || bb.width != w || bb.height != h) { bb = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); bufs[flip] = bb }
+            bb!!.eraseColor(0)
+            drawTransShape(Canvas(bb), w.toFloat(), h.toFloat(), kind, c, color)
+            return bb
+        }
         var b = bmp
         if (b == null) {
             b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -58,13 +117,14 @@ class TransOverlay(private val bounds: List<Long>, private val half: Long, priva
     }
 
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings =
+        if (shaped) OverlaySettings.Builder().build() else
         OverlaySettings.Builder().setAlphaScale(transAlpha(presentationTimeUs / 1000, bounds, half).coerceIn(0f, 1f)).build()
 }
 
 @Composable
 fun TransPanel(sel: Int, clipCount: Int, onSel: (Int) -> Unit) {
     Text("🎞 Transition (where two clips join)", style = MaterialTheme.typography.titleSmall)
-    Text("Where one clip ends and the next begins there is no sudden jump — the screen slowly darkens and clears again. Shown in the preview and in the export.", fontSize = 11.sp)
+    Text("Where one clip ends and the next begins there is no sudden jump — dip to black/white, curtain, iris circle, blinds or wipe. Shown in the preview and in the export.", fontSize = 11.sp)
     Spacer(Modifier.height(6.dp))
     ChipRow(transNames, sel, onSel)
     if (clipCount < 2) Text("Note: a transition needs at least 2 clips.", fontSize = 11.sp)

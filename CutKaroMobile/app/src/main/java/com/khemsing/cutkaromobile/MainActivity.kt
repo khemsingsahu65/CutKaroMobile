@@ -2369,7 +2369,7 @@ fun Editor(speak: (String) -> Unit) {
                 if (decoLetter > 0 || decoVig > 0 || decoBorder > 0) ovs.add(DecoOverlay(decoLetter, decoVig, decoBorder))
                 if (titles.isNotEmpty() || imgs.isNotEmpty()) ovs.add(FrameOverlay(titles, imgs))
                 if (tick.on && tick.text.isNotBlank()) ovs.add(TickerOverlay(tick.cfg()))
-                if (transSel > 0 && clips.size > 1) ovs.add(TransOverlay(clipBoundaries(clips), transHalfMs[transSel], transColors[transSel]))
+                if (transSel > 0 && clips.size > 1) ovs.add(TransOverlay(clipBoundaries(clips), transHalfMs[transSel], transColors[transSel], transSel))
                 if (fadeInSel > 0 || fadeOutSel > 0) ovs.add(FadeOverlay(totalMs, fadeMs[fadeInSel], fadeMs[fadeOutSel]))
                 if (ovs.isNotEmpty()) vfx.add(OverlayEffect(ImmutableList.copyOf(ovs)))
                 val compB = Composition.Builder(seqs).setEffects(Effects(listOf<AudioProcessor>(), vfx))
@@ -2686,7 +2686,11 @@ fun Editor(speak: (String) -> Unit) {
                 if (fa > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = fa.coerceIn(0f, 1f))))
                 if (transSel > 0 && clips.size > 1) {
                     val ta = transAlpha(posMs, clipBoundaries(clips), transHalfMs[transSel])
-                    if (ta > 0f) Box(Modifier.fillMaxSize().background(Color(transColors[transSel]).copy(alpha = ta.coerceIn(0f, 1f))))
+                    if (ta > 0f && transSel >= 5) {
+                        val tq = (ta * 40f).toInt()
+                        val tb = remember(tq, transSel, ar) { transShapeBitmap(360, (360f / ar).toInt(), transSel, tq / 40f, transColors[transSel]) }
+                        androidx.compose.foundation.Image(tb.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
+                    } else if (ta > 0f) Box(Modifier.fillMaxSize().background(Color(transColors[transSel]).copy(alpha = ta.coerceIn(0f, 1f))))
                 }
             }
         }
