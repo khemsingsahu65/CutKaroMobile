@@ -2676,7 +2676,7 @@ fun Editor(speak: (String) -> Unit) {
                         style = if (st.outline) TextStyle(shadow = Shadow(Color.Black, blurRadius = 8f)) else TextStyle.Default
                     )
                 }
-                TickerPreview(tick, posMs, bh, ar)
+                TickerPreview(tick, posMs, bh, ar, panel == "ticker") { panel = "ticker"; cat = "text" }
                 // फेड (live)
                 val fi = fadeMs[fadeInSel]
                 val fo = fadeMs[fadeOutSel]
@@ -2715,14 +2715,16 @@ fun Editor(speak: (String) -> Unit) {
         Spacer(Modifier.height(4.dp))
 
         // ---- Multi Timeline ----
-        val tlH = 84 + (minOf(pics.size, 4) * 28) + (minOf(pips.size, 4) * 28) + (if (titles.isNotEmpty()) 28 else 0) + (if (music != null) 28 else 0) + (if (voice != null) 28 else 0) + (if (sfxList.isNotEmpty()) 28 else 0)
+        val tickRow = tick.on && tick.text.isNotBlank()
+        val tlV = rememberScrollState()
+        val tlH = minOf(84 + ((pics.size + pips.size + titles.size + (if (tickRow) 1 else 0)) * 28) + (if (music != null) 28 else 0) + (if (voice != null) 28 else 0) + (if (sfxList.isNotEmpty()) 28 else 0), 236)
         Part {
         BoxWithConstraints(Modifier.fillMaxWidth().height(tlH.dp).background(Color(0xFF0D1B2A))) {
             val half = maxWidth / 2
-            Column(Modifier.horizontalScroll(scroll).padding(start = half, end = half)) {
+            Column(Modifier.verticalScroll(tlV).horizontalScroll(scroll).padding(start = half, end = half)) {
                 // ऊपर: फोटो / लोगो की पट्टी
                 pics.forEachIndexed { i, p ->
-                    if (i < 4) {
+                    if (true) {
                     Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
                         run {
                             Box(
@@ -2767,7 +2769,7 @@ fun Editor(speak: (String) -> Unit) {
                     }
                 }
                 pips.forEachIndexed { pk, pv ->
-                    if (pk < 4) {
+                    if (true) {
                         Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
                             Box(
                                 Modifier.offset(x = (pv.startMs / 1000f * DP_PER_SEC).dp)
@@ -2886,16 +2888,26 @@ fun Editor(speak: (String) -> Unit) {
                         contentAlignment = Alignment.Center
                     ) { Text("＋", fontSize = 26.sp, color = Color.White) }
                 }
-                if (titles.isNotEmpty()) {
+                titles.forEachIndexed { i, t ->
                     Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
-                        titles.forEachIndexed { i, t ->
+                        run {
                             Box(
                                 Modifier.offset(x = (t.startMs / 1000f * DP_PER_SEC).dp)
                                     .width((t.durMs / 1000f * DP_PER_SEC).dp)
                                     .fillMaxHeight().padding(2.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(Color(0xFF8E24AA))
-                                    .clickable { dlgIdx = i; dlg = t }
+                                    .clickable { dlgIdx = i; dlg = titles.getOrNull(i) ?: t }
+                                    .pointerInput(i) {
+                                        detectHorizontalDragGestures { ch, d ->
+                                            ch.consume()
+                                            val cur = titles.getOrNull(i) ?: return@detectHorizontalDragGestures
+                                            val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
+                                            titles = titles.toMutableList().also {
+                                                it[i] = cur.copy(startMs = (cur.startMs + dMs).coerceIn(0L, maxOf(totalMs - cur.durMs, 0L)))
+                                            }
+                                        }
+                                    }
                             ) {
                                 Text("T ${t.text}", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                     fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
@@ -2915,6 +2927,41 @@ fun Editor(speak: (String) -> Unit) {
                                     contentAlignment = Alignment.Center
                                 ) { Text("⋮", fontSize = 12.sp, color = Color.Black) }
                             }
+                        }
+                    }
+                }
+                if (tick.on && tick.text.isNotBlank()) {
+                    val tEnd = if (tick.durMs() <= 0L) totalMs else minOf(tick.startMs + tick.durMs(), totalMs)
+                    Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
+                        Box(
+                            Modifier.offset(x = (tick.startMs / 1000f * DP_PER_SEC).dp)
+                                .width((maxOf(tEnd - tick.startMs, 500L) / 1000f * DP_PER_SEC).dp)
+                                .fillMaxHeight().padding(2.dp).clip(RoundedCornerShape(6.dp))
+                                .background(if (panel == "ticker") Color(0xFFE53935) else Color(0xFFB71C1C))
+                                .clickable { panel = "ticker"; cat = "text" }
+                                .pointerInput(Unit) {
+                                    detectHorizontalDragGestures { ch, d ->
+                                        ch.consume(); panel = "ticker"; cat = "text"
+                                        val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
+                                        tick.startMs = (tick.startMs + dMs).coerceIn(0L, maxOf(totalMs - 500L, 0L))
+                                    }
+                                }
+                        ) {
+                            Text("📰 ${tick.label} ${tick.text}", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
+                            Box(
+                                Modifier.align(Alignment.CenterEnd).width(18.dp).fillMaxHeight()
+                                    .background(Color(0x88FFFFFF))
+                                    .pointerInput(Unit) {
+                                        detectHorizontalDragGestures { ch, d ->
+                                            ch.consume()
+                                            val curEnd = if (tick.durMs() <= 0L) totalMs else minOf(tick.startMs + tick.durMs(), totalMs)
+                                            val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
+                                            tick.durCustom = (curEnd - tick.startMs + dMs).coerceIn(500L, maxOf(totalMs - tick.startMs, 500L))
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) { Text("⋮", fontSize = 12.sp, color = Color.Black) }
                         }
                     }
                 }
@@ -2952,11 +2999,12 @@ fun Editor(speak: (String) -> Unit) {
                     }
                 }
             }
-            Column(Modifier.align(Alignment.TopStart).width(30.dp).background(Color(0xE60D1B2A))) {
-                repeat(minOf(pics.size, 4)) { Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🖼", fontSize = 14.sp) } }
-                repeat(minOf(pips.size, 4)) { Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🪟", fontSize = 14.sp) } }
+            Column(Modifier.align(Alignment.TopStart).width(30.dp).verticalScroll(tlV).background(Color(0xE60D1B2A))) {
+                repeat(pics.size) { Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🖼", fontSize = 14.sp) } }
+                repeat(pips.size) { Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🪟", fontSize = 14.sp) } }
                 Box(Modifier.height(80.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🎞", fontSize = 16.sp) }
-                if (titles.isNotEmpty()) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🅣", fontSize = 14.sp) }
+                repeat(titles.size) { Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🅣", fontSize = 14.sp) } }
+                if (tickRow) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("📰", fontSize = 14.sp) }
                 if (music != null) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🎵", fontSize = 14.sp) }
                 if (voice != null) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🎙", fontSize = 14.sp) }
                 if (sfxList.isNotEmpty()) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🔊", fontSize = 14.sp) }

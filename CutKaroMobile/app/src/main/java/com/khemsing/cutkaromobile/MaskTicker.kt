@@ -2,6 +2,11 @@ package com.khemsing.cutkaromobile
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.border
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -217,20 +222,21 @@ class TickerState {
     var text by mutableStateOf("Type your breaking news headline here")
     var label by mutableStateOf("BREAKING")
     var theme by mutableIntStateOf(0)
-    var pos by mutableIntStateOf(0)
+    var y by mutableFloatStateOf(0.93f)
     var speed by mutableIntStateOf(1)
     var startMs by mutableLongStateOf(0L)
     var durSel by mutableIntStateOf(0)
-    fun durMs(): Long = longArrayOf(0L, 5000L, 10000L, 30000L)[durSel]
-    fun cfg() = TickerCfg(text, label, theme, pos, speed, startMs, durMs())
+    var durCustom by mutableLongStateOf(-1L)
+    fun durMs(): Long = if (durCustom >= 0L) durCustom else longArrayOf(0L, 5000L, 10000L, 30000L)[durSel]
+    fun cfg() = TickerCfg(text, label, theme, y, speed, startMs, durMs())
 }
 
-class TickerCfg(val text: String, val label: String, val theme: Int, val pos: Int, val speed: Int, val startMs: Long, val durMs: Long) {
+class TickerCfg(val text: String, val label: String, val theme: Int, val y: Float, val speed: Int, val startMs: Long, val durMs: Long) {
     fun active(ms: Long): Boolean = ms >= startMs && (durMs <= 0L || ms < startMs + durMs) && text.isNotBlank()
 }
 
 fun tickerBarH(w: Float, h: Float): Float = minOf(w, h) * 0.12f
-fun tickerY(h: Float, barH: Float, pos: Int): Float = if (pos == 0) h - barH - h * 0.06f else h * 0.04f
+fun tickerY(h: Float, barH: Float, y: Float): Float = y.coerceIn(0f, 1f) * (h - barH)
 
 /** पट्टी बनाता है: (x0, y0) से w × barH की जगह में। preview और export दोनों यही इस्तेमाल करते हैं */
 fun drawTicker(cv: Canvas, x0: Float, y0: Float, w: Float, barH: Float, elapsedMs: Long, c: TickerCfg) {
@@ -289,14 +295,14 @@ class TickerOverlay(private val c: TickerCfg) : BitmapOverlay() {
         val ms = presentationTimeUs / 1000L
         if (c.active(ms)) {
             val barH = tickerBarH(w.toFloat(), h.toFloat())
-            drawTicker(Canvas(b), 0f, tickerY(h.toFloat(), barH, c.pos), w.toFloat(), barH, ms - c.startMs, c)
+            drawTicker(Canvas(b), 0f, tickerY(h.toFloat(), barH, c.y), w.toFloat(), barH, ms - c.startMs, c)
         }
         return b
     }
 }
 
 @Composable
-fun BoxScope.TickerPreview(t: TickerState, posMs: Long, bh: Dp, ar: Float) {
+fun BoxScope.TickerPreview(t: TickerState, posMs: Long, bh: Dp, ar: Float, selected: Boolean, onSelect: () -> Unit) {
     if (!t.on) return
     val c = t.cfg()
     if (!c.active(posMs)) return
@@ -309,11 +315,22 @@ fun BoxScope.TickerPreview(t: TickerState, posMs: Long, bh: Dp, ar: Float) {
         drawTicker(Canvas(b), 0f, 0f, w, barH, el, c)
         b
     }
-    val margin = if (t.pos == 0) bh * 0.06f else bh * 0.04f
+    val barDp = bh * (barH / h)
+    val offY = (bh - barDp) * t.y.coerceIn(0f, 1f)
+    val dens = androidx.compose.ui.platform.LocalDensity.current
+    val travelPx = with(dens) { (bh - barDp).toPx() }.coerceAtLeast(1f)
     Image(
         bmp.asImageBitmap(), null,
-        Modifier.align(if (t.pos == 0) Alignment.BottomCenter else Alignment.TopCenter).fillMaxWidth().padding(vertical = margin),
-        contentScale = ContentScale.FillWidth
+        Modifier.align(Alignment.TopCenter).offset(y = offY).fillMaxWidth().height(barDp)
+            .then(if (selected) Modifier.border(2.dp, Color(0xFFFFEB3B)) else Modifier)
+            .pointerInput(Unit) { detectTapGestures { onSelect() } }
+            .pointerInput(Unit) {
+                detectDragGestures(onDragStart = { onSelect() }) { ch, d ->
+                    ch.consume()
+                    t.y = (t.y + d.y / travelPx).coerceIn(0f, 1f)
+                }
+            },
+        contentScale = ContentScale.FillBounds
     )
 }
 
@@ -338,12 +355,17 @@ fun TickerPanel(t: TickerState, posMs: Long) {
         )
         Text("Color", fontSize = 12.sp)
         ChipRow(tickerThemes, t.theme) { t.theme = it }
-        Text("Position", fontSize = 12.sp)
-        ChipRow(tickerPositions, t.pos) { t.pos = it }
+        Text("Position (you can also drag the bar in the preview)", fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { t.y = 0.03f }) { Text("⬆ Top", fontSize = 12.sp) }
+            OutlinedButton(onClick = { t.y = 0.5f }) { Text("Middle", fontSize = 12.sp) }
+            OutlinedButton(onClick = { t.y = 0.93f }) { Text("⬇ Bottom", fontSize = 12.sp) }
+        }
+        Slider(value = t.y, onValueChange = { t.y = it })
         Text("Speed", fontSize = 12.sp)
         ChipRow(tickerSpeeds, t.speed) { t.speed = it }
         Text("How long it stays", fontSize = 12.sp)
-        ChipRow(tickerDurations, t.durSel) { t.durSel = it }
+        ChipRow(tickerDurations, t.durSel) { t.durSel = it; t.durCustom = -1L }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { t.startMs = posMs }) { Text("▶ Start at yellow line", fontSize = 12.sp) }
             OutlinedButton(onClick = { t.startMs = 0L }) { Text("From 0:00", fontSize = 12.sp) }
