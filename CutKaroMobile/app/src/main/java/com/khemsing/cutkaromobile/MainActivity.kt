@@ -1889,6 +1889,32 @@ fun Editor(speak: (String) -> Unit) {
             .filter { it.durMs > 0 }
         clips = clips + add
     }
+    var folderVids by remember { mutableStateOf<List<FolderVideo>?>(null) }
+    var addMenu by remember { mutableStateOf(false) }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) folderVids = listFolderVideos(ctx, tree)
+    }
+    folderVids?.let { fv ->
+        FolderVideoDialog(fv, { sel ->
+            val add = sel.map { Clip(it.uri, it.name, durOf(ctx, it.uri)) }.filter { it.durMs > 0 }
+            clips = clips + add
+            folderVids = null
+        }, { folderVids = null })
+    }
+    if (addMenu) {
+        AlertDialog(
+            onDismissRequest = { addMenu = false },
+            title = { Text("Add videos") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { addMenu = false; picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🎬 Pick videos one by one") }
+                    Button(onClick = { addMenu = false; folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("📁 Whole folder (Select all)") }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { OutlinedButton(onClick = { addMenu = false }) { Text("Cancel") } }
+        )
+    }
     val picPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uris.forEach { keepAccess(ctx, it) }
         if (uris.isNotEmpty()) {
@@ -2856,7 +2882,7 @@ fun Editor(speak: (String) -> Unit) {
                     Box(
                         Modifier.width(56.dp).fillMaxHeight().padding(2.dp)
                             .clip(RoundedCornerShape(6.dp)).background(Color(0xFF1E88E5))
-                            .clickable { picker.launch(arrayOf("video/*")) },
+                            .clickable { addMenu = true },
                         contentAlignment = Alignment.Center
                     ) { Text("＋", fontSize = 26.sp, color = Color.White) }
                 }
@@ -2976,7 +3002,7 @@ fun Editor(speak: (String) -> Unit) {
                     "add" -> Part {
                         Text("✚ What do you want to add?", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
-                        Button(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🎬 Add video (main timeline)") }
+                        Button(onClick = { addMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("🎬 Add video (main timeline)") }
                         Spacer(Modifier.height(6.dp))
                         Button(onClick = { picPicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🖼 Add photo / logo (on top of video)") }
                         Spacer(Modifier.height(6.dp))
