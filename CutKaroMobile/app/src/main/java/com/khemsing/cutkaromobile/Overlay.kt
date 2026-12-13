@@ -27,8 +27,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-/** फोटो / स्टिकर: उँगली से खींचो, दो उँगली से बड़ा-छोटा-घुमाओ; चुनने पर कोनों के गोले (साइज़) और नीचे घुमाने वाला गोला */
-@Composable
 val picAnimNames = listOf("None", "Fade", "Pop", "Slide from left", "Slide from bottom")
 
 /** [alpha, scale, dx (फ्रेम की चौड़ाई का हिस्सा), dy (ऊँचाई का हिस्सा)]: आने पर 0.5 सेकंड, जाते समय 0.4 सेकंड फेड */
@@ -46,6 +44,7 @@ fun picAnim(anim: Int, ms: Long, start: Long, dur: Long): FloatArray {
     }
 }
 
+/** फोटो / स्टिकर: उँगली से खींचो, दो उँगली से बड़ा-छोटा-घुमाओ; चुनने पर कोनों के गोले (साइज़) और नीचे घुमाने वाला गोला */
 @Composable
 fun PicBox(p: Pic, bmp: Bitmap, bw: Dp, bh: Dp, selected: Boolean, onSelect: () -> Unit, animPos: Long = -1L, onChange: (Pic) -> Unit) {
     val dens = LocalDensity.current
