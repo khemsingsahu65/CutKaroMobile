@@ -58,6 +58,7 @@ class PipState {
     var rot by mutableStateOf(0f)
     var mute by mutableStateOf(true)
     var alpha by mutableStateOf(1f)
+    var mask by mutableIntStateOf(0)
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -70,7 +71,10 @@ fun pipSequence(p: PipState, totalMs: Long, outAspect: Float): EditedMediaItemSe
             MediaItem.ClippingConfiguration.Builder().setStartPositionMs(0).setEndPositionMs(end).build()
         ).build()
     ).setRemoveAudio(p.mute)
-        .setEffects(Effects(listOf<AudioProcessor>(), listOf<Effect>(Presentation.createForAspectRatio(outAspect, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))))
+        .setEffects(Effects(listOf<AudioProcessor>(), buildList<Effect> {
+            add(Presentation.createForAspectRatio(outAspect, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
+            if (p.mask > 0) add(ShapeMaskEffect(shapeAlphaBitmap(512, (512f / outAspect).toInt(), p.mask)))
+        }))
         .build()
     val b = EditedMediaItemSequence.Builder()
     if (start > 0L) b.addGap(start * 1000L)
@@ -155,7 +159,7 @@ fun PipPreview(p: PipState, selected: Boolean, onSelect: () -> Unit, bw: Dp, bh:
             .clickable { onSel() }
     ) {
         Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = p.rot }) {
-            Box(Modifier.fillMaxSize().padding(m).clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp)).graphicsLayer { alpha = p.alpha }) {
+            Box(Modifier.fillMaxSize().padding(m).clip(if (p.mask > 0) MaskShape(p.mask) else androidx.compose.foundation.shape.RoundedCornerShape(2.dp)).graphicsLayer { alpha = p.alpha }) {
                 AndroidView(
                     factory = { c ->
                         val root = FrameLayout(c)
@@ -264,6 +268,8 @@ fun PipPanel(pips: SnapshotStateList<PipState>, selIdx: Int, onSel: (Int) -> Uni
         Slider(value = p.size, valueRange = 0.1f..1.5f, onValueChange = { p.size = it })
         Text("Transparency: ${(p.alpha * 100).toInt()}%", fontSize = 12.sp)
         Slider(value = p.alpha, valueRange = 0.1f..1f, onValueChange = { p.alpha = it })
+        Text("Shape (mask) — cuts this video into a shape", fontSize = 12.sp)
+        ChipRow(maskNames.take(12), p.mask) { p.mask = it }
         Text("Starts at: ${fmt(p.startMs)}", fontSize = 12.sp)
         Slider(value = p.startMs.toFloat(), valueRange = 0f..maxOf(totalMs - 500L, 1000L).toFloat(), onValueChange = { p.startMs = it.toLong() })
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

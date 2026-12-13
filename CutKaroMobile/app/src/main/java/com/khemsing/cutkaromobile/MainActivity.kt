@@ -139,7 +139,7 @@ fun natCompare(a: String, b: String): Int {
 data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false, val speed: Float = 1f, val vol: Float = 1f, val zoom: Float = 1f, val rot: Int = 0, val flip: Boolean = false)
 data class Title(val text: String, val startMs: Long, val durMs: Long, val style: Int, val px: Float = -2f, val py: Float = -2f)
 /** वीडियो के ऊपर लगने वाली फोटो / लोगो। x, y: -1..1 (बीच = 0), size: चौड़ाई का हिस्सा */
-data class Pic(val uri: Uri, val name: String, val startMs: Long, val durMs: Long, val x: Float, val y: Float, val size: Float, val rot: Float = 0f, val flip: Boolean = false, val alpha: Float = 1f)
+data class Pic(val uri: Uri, val name: String, val startMs: Long, val durMs: Long, val x: Float, val y: Float, val size: Float, val rot: Float = 0f, val flip: Boolean = false, val alpha: Float = 1f, val anim: Int = 0, val mask: Int = 0)
 data class Snap(val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>)
 
 /** pos: 0 नीचे-बीच, 1 ऊपर-बीच, 2 नीचे-बायाँ (लोअर थर्ड), 3 बीच */
@@ -267,7 +267,10 @@ class FrameOverlay(private val titles: List<Title>, private val pics: List<Pair<
         val ms = presentationTimeUs / 1000
         val at = titles.indices.filter { ms >= titles[it].startMs && ms < titles[it].startMs + titles[it].durMs }
         val ai = pics.indices.filter { ms >= pics[it].first.startMs && ms < pics[it].first.startMs + pics[it].first.durMs }
-        val key = at.joinToString(",") + "|" + ai.joinToString(",")
+        val key = at.joinToString(",") + "|" + ai.joinToString(",") + "|" + ai.joinToString(",") { i ->
+            val q = pics[i].first
+            if (q.anim == 0) "0" else picAnim(q.anim, ms, q.startMs, q.durMs).let { a -> "" + (a[0] * 24).toInt() + "/" + (a[1] * 24).toInt() + "/" + (a[2] * 24).toInt() + "/" + (a[3] * 24).toInt() }
+        }
         val old = lastBmp
         if (old != null && key == lastKey) return old
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -277,13 +280,16 @@ class FrameOverlay(private val titles: List<Title>, private val pics: List<Pair<
             val (p, b) = pics[i]
             val dw = w * p.size
             val dh = dw * b.height / b.width.toFloat()
-            val cx = w * (1f + p.x) / 2f
-            val cy = h * (1f - p.y) / 2f
+            val an = if (p.anim == 0) floatArrayOf(1f, 1f, 0f, 0f) else picAnim(p.anim, ms, p.startMs, p.durMs)
+            val cx = w * (1f + p.x) / 2f + an[2] * w
+            val cy = h * (1f - p.y) / 2f + an[3] * h
             cv.save()
             if (p.rot != 0f) cv.rotate(p.rot, cx, cy)
             if (p.flip) cv.scale(-1f, 1f, cx, cy)
-            pp.alpha = (p.alpha.coerceIn(0f, 1f) * 255).toInt()
-            cv.drawBitmap(b, null, RectF(cx - dw / 2, cy - dh / 2, cx + dw / 2, cy + dh / 2), pp)
+            pp.alpha = (p.alpha.coerceIn(0f, 1f) * an[0].coerceIn(0f, 1f) * 255).toInt()
+            val sw = dw * an[1] / 2f
+            val sh = dh * an[1] / 2f
+            cv.drawBitmap(b, null, RectF(cx - sw, cy - sh, cx + sw, cy + sh), pp)
             cv.restore()
         }
         for (i in at) drawTitle(cv, titles[i])
@@ -2291,7 +2297,7 @@ fun Editor(speak: (String) -> Unit) {
         scope.launch {
             try {
                 val imgs = withContext(Dispatchers.Default) {
-                    pics.mapNotNull { p -> decodeBitmap(ctx, p.uri, 1280)?.let { Pair(p, it) } }
+                    pics.mapNotNull { p -> decodeBitmap(ctx, p.uri, 1280)?.let { Pair(p, maskedBmp(it, p.mask)) } }
                 }
                 val items = clips.map { c ->
                     EditedMediaItem.Builder(
@@ -2631,9 +2637,10 @@ fun Editor(speak: (String) -> Unit) {
                 val bhPx = with(density) { bh.toPx() }
                 pics.forEachIndexed { pi, p ->
                     if (posMs >= p.startMs && posMs < p.startMs + p.durMs) {
-                        val b = previewBmps[p.uri.toString()]
+                        val b0 = previewBmps[p.uri.toString()]
+                        val b = if (b0 == null) null else remember(b0, p.mask) { maskedBmp(b0, p.mask) }
                         if (b != null) {
-                            PicBox(p, b, bw, bh, pi == picSel, { picSel = pi }) { n ->
+                            PicBox(p, b, bw, bh, pi == picSel, { picSel = pi }, if (playing) posMs else -1L) { n ->
                                 pics = pics.toMutableList().also { l -> if (pi in l.indices) l[pi] = n }
                             }
                         }
@@ -3215,6 +3222,10 @@ fun Editor(speak: (String) -> Unit) {
                             fun upd(n: Pic) { pics = pics.toMutableList().also { it[picSel] = n } }
                             Spacer(Modifier.height(4.dp))
                             Text("Selected: ${picSel + 1}. ${p.name}", fontSize = 12.sp)
+                            Text("Animation (when it appears / disappears)", fontSize = 12.sp)
+                            ChipRow(picAnimNames, p.anim) { upd(p.copy(anim = it)) }
+                            Text("Shape (mask) — cuts this photo into a shape", fontSize = 12.sp)
+                            ChipRow(maskNames.take(12), p.mask) { upd(p.copy(mask = it)) }
                             Text("Position: drag in the preview with your finger, or tap here.", fontSize = 12.sp)
                             val gx = listOf(-0.65f, 0f, 0.65f)
                             val gy = listOf(0.65f, 0f, -0.65f)
