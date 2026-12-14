@@ -126,12 +126,24 @@ fun maskPath(shape: Int, w: Float, h: Float, s: Float, text: String): Path {
 }
 
 /** पूरे frame जितना चित्र: आकार के अंदर पारदर्शी (video दिखेगा), बाहर रंग / gradient */
-fun renderMask(w: Int, h: Int, shape: Int, s: Float, text: String, outline: Boolean, c1: Int, c2: Int): Bitmap {
+fun renderMask(w: Int, h: Int, shape: Int, s: Float, text: String, outline: Boolean, c1: Int, c2: Int, bg: Bitmap? = null): Bitmap {
     val bmp = Bitmap.createBitmap(w.coerceAtLeast(2), h.coerceAtLeast(2), Bitmap.Config.ARGB_8888)
     val cv = Canvas(bmp)
     val fill = Paint()
     fill.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), c1, c2, Shader.TileMode.CLAMP)
     cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), fill)
+    if (bg != null && bg.width > 0 && bg.height > 0) {
+        val ia = bg.width.toFloat() / bg.height
+        val fa = w.toFloat() / h
+        val src = if (ia > fa) {
+            val nw = (bg.height * fa).toInt().coerceAtLeast(1)
+            android.graphics.Rect((bg.width - nw) / 2, 0, (bg.width + nw) / 2, bg.height)
+        } else {
+            val nh = (bg.width / fa).toInt().coerceAtLeast(1)
+            android.graphics.Rect(0, (bg.height - nh) / 2, bg.width, (bg.height + nh) / 2)
+        }
+        cv.drawBitmap(bg, src, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+    }
     val path = maskPath(shape, w.toFloat(), h.toFloat(), s, text)
     val clear = Paint(Paint.ANTI_ALIAS_FLAG)
     clear.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
@@ -149,7 +161,7 @@ fun renderMask(w: Int, h: Int, shape: Int, s: Float, text: String, outline: Bool
 @androidx.annotation.OptIn(UnstableApi::class)
 class MaskOverlay(
     private val ranges: List<Triple<Long, Long, Int>>, private val s: Float, private val text: String,
-    private val outline: Boolean, private val c1: Int, private val c2: Int
+    private val outline: Boolean, private val c1: Int, private val c2: Int, private val bgBmp: Bitmap? = null
 ) : BitmapOverlay() {
     private var w = 1280
     private var h = 720
@@ -176,7 +188,7 @@ class MaskOverlay(
         }
         var b = bmp
         if (b == null || bmpShape != shape) {
-            b = renderMask(w, h, shape, s, text, outline, c1, c2)
+            b = renderMask(w, h, shape, s, text, outline, c1, c2, bgBmp)
             bmp = b
             bmpShape = shape
         }
@@ -185,18 +197,18 @@ class MaskOverlay(
 }
 
 @Composable
-fun MaskPreview(shape: Int, m: MaskState, ar: Float, c1: Int, c2: Int, modifier: Modifier) {
+fun MaskPreview(shape: Int, m: MaskState, ar: Float, c1: Int, c2: Int, bg: Bitmap?, modifier: Modifier) {
     val bw = 480
     val bh = (bw / ar).toInt().coerceAtLeast(2)
-    val bmp = remember(shape, m.size, m.text, m.outline, ar, c1, c2) {
-        renderMask(bw, bh, shape, m.size, m.text, m.outline, c1, c2)
+    val bmp = remember(shape, m.size, m.text, m.outline, ar, c1, c2, bg) {
+        renderMask(bw, bh, shape, m.size, m.text, m.outline, c1, c2, bg)
     }
     Image(bmp.asImageBitmap(), null, modifier, contentScale = ContentScale.FillBounds)
 }
 
 /** Mask: जो layer चुनी है (टाइमलाइन में छुओ) उसी पर लगता है */
 @Composable
-fun LayerMaskPanel(m: MaskState, layer: String, label: String, cur: Int, onShape: (Int) -> Unit, onAllClips: (Int) -> Unit) {
+fun LayerMaskPanel(m: MaskState, layer: String, label: String, cur: Int, onShape: (Int) -> Unit, onAllClips: (Int) -> Unit, bgNames: List<String>, bgCur: Int, onBg: (Int) -> Unit) {
     Text("🎭 Mask (cut a layer into a shape)", style = MaterialTheme.typography.titleSmall)
     Text("Selected: $label", fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     if (layer == "title" || layer == "ticker") {
@@ -208,7 +220,8 @@ fun LayerMaskPanel(m: MaskState, layer: String, label: String, cur: Int, onShape
     if (layer == "clip") {
         if (cur > 0) {
             Spacer(Modifier.height(4.dp))
-            Text("The outside area uses the 🌄 Background color or gradient (black if none).", fontSize = 11.sp)
+            Text("Background behind the shape (what shows outside it):", fontSize = 12.sp)
+            ChipRow(bgNames, bgCur) { onBg(it) }
             Text("Size: ${(m.size * 100).toInt()}%", fontSize = 12.sp)
             Slider(value = m.size, valueRange = 0.3f..1f, onValueChange = { m.size = it })
             if (cur == 12) {

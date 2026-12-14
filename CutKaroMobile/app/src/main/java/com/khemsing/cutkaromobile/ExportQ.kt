@@ -33,6 +33,35 @@ fun transformerBuilder(ctx: Context, q: Int): Transformer.Builder {
     return b
 }
 
+/** बनी हुई video को सीधे player (Gallery / Photos) में चलाता है */
+fun playLast(ctx: Context): Boolean {
+    val u = lastSavedUri ?: return openFolder(ctx)
+    return try {
+        val i = Intent(Intent.ACTION_VIEW)
+        i.setDataAndType(u, "video/mp4")
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(i)
+        true
+    } catch (e: Exception) { openFolder(ctx) }
+}
+
+/** Movies/CutKaro फोल्डर को Files app में खोलता है */
+fun openFolder(ctx: Context): Boolean {
+    try {
+        val i = Intent(Intent.ACTION_VIEW)
+        i.setDataAndType(Uri.parse("content://com.android.externalstorage.documents/document/primary%3AMovies%2FCutKaro"), "vnd.android.document/directory")
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(i)
+        return true
+    } catch (e: Exception) { }
+    return try {
+        val i = Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(i)
+        true
+    } catch (e: Exception) { false }
+}
+
 fun shareLast(ctx: Context): Boolean {
     val u = lastSavedUri ?: return false
     return try {
@@ -53,5 +82,9 @@ fun ExportExtras(q: Int, onQ: (Int) -> Unit, ctx: Context, canShare: Boolean, on
     Text("🎚 Quality (bigger number = bigger file, clearer picture)", fontSize = 12.sp)
     ChipRow(qualityNames, q, onQ)
     Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { if (!playLast(ctx)) onNoShare() }, enabled = canShare) { Text("▶ Play last video", fontSize = 12.sp) }
+        OutlinedButton(onClick = { openFolder(ctx) }) { Text("📁 Open folder", fontSize = 12.sp) }
+    }
     OutlinedButton(onClick = { if (!shareLast(ctx)) onNoShare() }, enabled = canShare) { Text("📤 Share the last video (WhatsApp / YouTube…)", fontSize = 12.sp) }
 }

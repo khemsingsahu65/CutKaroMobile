@@ -1668,6 +1668,11 @@ class MainActivity : ComponentActivity() {
     private var tts: TextToSpeech? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val oldH = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { th, ex ->
+            try { File(filesDir, "last_crash.txt").writeText(android.util.Log.getStackTraceString(ex)) } catch (_: Throwable) {}
+            oldH?.uncaughtException(th, ex)
+        }
         tts = TextToSpeech(this) { st -> if (st == TextToSpeech.SUCCESS) tts?.language = Locale("hi", "IN") }
         setContent { MaterialTheme(colorScheme = darkColorScheme()) { Surface(Modifier.fillMaxSize()) { Editor { speak(it) } } } }
     }
@@ -1718,6 +1723,15 @@ fun Editor(speak: (String) -> Unit) {
     var picSel by remember { mutableIntStateOf(if (saved?.pics?.isNotEmpty() == true) 0 else -1) }
     var status by remember { mutableStateOf("") }
     var exporting by remember { mutableStateOf(false) }
+    val trHolder = remember { arrayOfNulls<Transformer>(1) }
+    var doneDlg by remember { mutableStateOf(false) }
+    var crashTxt by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        try {
+            val cf = File(ctx.filesDir, "last_crash.txt")
+            if (cf.exists()) { crashTxt = cf.readText().take(3500); cf.delete() }
+        } catch (_: Throwable) {}
+    }
     var progress by remember { mutableFloatStateOf(0f) }
     var playing by remember { mutableStateOf(false) }
     var lockedSel by remember { mutableStateOf<Int?>(null) }
@@ -2290,6 +2304,14 @@ fun Editor(speak: (String) -> Unit) {
         if (ok) startRec() else status = "Allow the mic permission, then recording can start"
     }
 
+    fun cancelExport() {
+        try { trHolder[0]?.cancel() } catch (_: Throwable) {}
+        trHolder[0] = null
+        exporting = false
+        status = "Export cancelled"
+        try { File(ctx.cacheDir, "cutkaro_out.mp4").delete() } catch (_: Throwable) {}
+    }
+
     fun doExport() {
         if (clips.isEmpty() || exporting) return
         player.pause()
@@ -2391,7 +2413,7 @@ fun Editor(speak: (String) -> Unit) {
                     val mr = mutableListOf<Triple<Long, Long, Int>>()
                     var macc = 0L
                     for (c in clips) { val l = lenOf(c); mr.add(Triple(macc, macc + l, c.mask)); macc += l }
-                    ovs.add(MaskOverlay(mr, maskS.size, maskS.text, maskS.outline, mpr?.c1 ?: 0xFF000000.toInt(), mpr?.c2 ?: 0xFF000000.toInt()))
+                    ovs.add(MaskOverlay(mr, maskS.size, maskS.text, maskS.outline, mpr?.c1 ?: 0xFF000000.toInt(), mpr?.c2 ?: 0xFF000000.toInt(), if (bgSel < 0) bgImg else null))
                 }
                 if (decoLetter > 0 || decoVig > 0 || decoBorder > 0) ovs.add(DecoOverlay(decoLetter, decoVig, decoBorder))
                 if (titles.isNotEmpty() || imgs.isNotEmpty()) ovs.add(FrameOverlay(titles, imgs))
@@ -2409,6 +2431,8 @@ fun Editor(speak: (String) -> Unit) {
                         val ok = saveToMovies(ctx, out)
                         shareTick++
                         status = if (ok) "Done! Saved in Movies/CutKaro" else "Could not save"
+                        trHolder[0] = null
+                        if (ok) { doneDlg = true; playLast(ctx) }
                         speak("Khemsing Sahu ji, your video has been exported")
                     }
                     override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
@@ -2416,6 +2440,7 @@ fun Editor(speak: (String) -> Unit) {
                         status = "Export error: ${exportException.errorCodeName}"
                     }
                 }).build()
+                trHolder[0] = tr
                 tr.start(comp, out.absolutePath)
                 val h = Handler(Looper.getMainLooper())
                 val ph = ProgressHolder()
@@ -2426,13 +2451,58 @@ fun Editor(speak: (String) -> Unit) {
                         h.postDelayed(this, 500)
                     }
                 })
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 exporting = false
-                status = "Could not start export: ${e.javaClass.simpleName}"
+                status = "Could not start export: ${e.javaClass.simpleName}: ${e.message}"
+                try { File(ctx.filesDir, "last_crash.txt").writeText(android.util.Log.getStackTraceString(e)) } catch (_: Throwable) {}
             }
         }
     }
 
+    if (exporting) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Exporting your video…") },
+            text = {
+                Column {
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(6.dp))
+                    Text("${(progress * 100).toInt()}%  — please keep the app open", fontSize = 13.sp)
+                }
+            },
+            confirmButton = { OutlinedButton(onClick = { cancelExport() }) { Text("✖ Cancel") } }
+        )
+    }
+    if (doneDlg) {
+        AlertDialog(
+            onDismissRequest = { doneDlg = false },
+            title = { Text("✅ Video is ready!") },
+            text = { Text("Saved in Movies/CutKaro. Tap Play to watch it, or Open folder to see it.") },
+            confirmButton = { Button(onClick = { playLast(ctx) }) { Text("▶ Play") } },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { openFolder(ctx) }) { Text("📁 Folder") }
+                    OutlinedButton(onClick = { doneDlg = false }) { Text("OK") }
+                }
+            }
+        )
+    }
+    crashTxt?.let { ct ->
+        AlertDialog(
+            onDismissRequest = { crashTxt = null },
+            title = { Text("The app closed last time") },
+            text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) { Text(ct, fontSize = 10.sp) } },
+            confirmButton = {
+                Button(onClick = {
+                    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("crash", ct))
+                    crashTxt = null
+                }) { Text("Copy and close") }
+            },
+            dismissButton = { OutlinedButton(onClick = { crashTxt = null }) { Text("Close") } }
+        )
+    }
     if (autoDlg) {
         AlertDialog(
             onDismissRequest = { autoDlg = false },
@@ -2638,7 +2708,7 @@ fun Editor(speak: (String) -> Unit) {
                     }
                 }
                 val cmask = clips.getOrNull(sel)?.mask ?: 0
-                if (cmask > 0) { val mpr = if (bgSel > 0) bgPresets[bgSel - 1] else null; MaskPreview(cmask, maskS, ar, mpr?.c1 ?: 0xFF000000.toInt(), mpr?.c2 ?: 0xFF000000.toInt(), Modifier.fillMaxSize()) }
+                if (cmask > 0) { val mpr = if (bgSel > 0) bgPresets[bgSel - 1] else null; MaskPreview(cmask, maskS, ar, mpr?.c1 ?: 0xFF000000.toInt(), mpr?.c2 ?: 0xFF000000.toInt(), if (bgSel < 0) bgImg else null, Modifier.fillMaxSize()) }
                 if (decoLetter > 0 || decoVig > 0 || decoBorder > 0) DecoPreview(decoLetter, decoVig, decoBorder, Modifier.fillMaxSize())
                 if (layer == "clip" && clips.isNotEmpty()) {
                     Box(Modifier.fillMaxSize().border(3.dp, Color(0xFFFFEB3B)))
@@ -3441,7 +3511,10 @@ fun Editor(speak: (String) -> Unit) {
                             if (layer == "pic") { pics.getOrNull(picSel)?.let { q -> pics = pics.toMutableList().also { it[picSel] = q.copy(mask = v) } } }
                             else if (layer == "pip") { pips.getOrNull(pipSel)?.mask = v }
                             else if (layer == "clip") { clips.getOrNull(sel)?.let { q -> clips = clips.toMutableList().also { it[sel] = q.copy(mask = v) } } }
-                        }, { v -> clips = clips.map { it.copy(mask = v) } })
+                        }, { v -> clips = clips.map { it.copy(mask = v) } },
+                            listOf("Black") + bgPresets.map { it.name } + listOf("Own photo"),
+                            if (bgSel >= 0) bgSel else bgPresets.size + 1,
+                            { i -> if (i == bgPresets.size + 1) bgPicker.launch(arrayOf("image/*")) else bgSel = i })
                     }
                     "ticker" -> Part { TickerPanel(tick, posMs) }
                     "deco" -> Part { DecoPanel(decoLetter, decoVig, decoBorder, { decoLetter = it }, { decoVig = it }, { decoBorder = it }) }
@@ -4001,6 +4074,7 @@ fun Editor(speak: (String) -> Unit) {
                         Button(onClick = { doExport() }, enabled = clips.isNotEmpty() && !exporting, modifier = Modifier.fillMaxWidth()) {
                             Text(if (exporting) "Exporting…" else "⬇ Make video (Export)")
                         }
+                        if (exporting) OutlinedButton(onClick = { cancelExport() }, modifier = Modifier.fillMaxWidth()) { Text("✖ Cancel export") }
                         if (exporting) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
                         Text("After it is made, the video will be in Movies/CutKaro and a voice will announce it.", fontSize = 11.sp)
                         ExportExtras(expQ, { expQ = it; prefs.edit().putInt("expQ", it).apply() }, ctx, shareTick >= 0 && lastSavedUri != null, { status = "First export a video" })
