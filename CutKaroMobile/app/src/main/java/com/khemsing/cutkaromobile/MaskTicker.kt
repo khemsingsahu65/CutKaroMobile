@@ -148,37 +148,85 @@ fun renderMask(w: Int, h: Int, shape: Int, s: Float, text: String, outline: Bool
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class MaskOverlay(
-    private val shape: Int, private val s: Float, private val text: String,
+    private val ranges: List<Triple<Long, Long, Int>>, private val s: Float, private val text: String,
     private val outline: Boolean, private val c1: Int, private val c2: Int
 ) : BitmapOverlay() {
     private var w = 1280
     private var h = 720
     private var bmp: Bitmap? = null
+    private var bmpShape = -1
+    private var blank: Bitmap? = null
 
     override fun configure(videoSize: Size) {
         w = videoSize.width.coerceAtLeast(2)
         h = videoSize.height.coerceAtLeast(2)
         bmp = null
+        bmpShape = -1
+        blank = null
     }
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        val ms = presentationTimeUs / 1000
+        var shape = 0
+        for (r in ranges) { if (ms >= r.first && ms < r.second) { shape = r.third; break } }
+        if (shape <= 0) {
+            var bl = blank
+            if (bl == null) { bl = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); blank = bl }
+            return bl!!
+        }
         var b = bmp
-        if (b == null) {
+        if (b == null || bmpShape != shape) {
             b = renderMask(w, h, shape, s, text, outline, c1, c2)
             bmp = b
+            bmpShape = shape
         }
         return b!!
     }
 }
 
 @Composable
-fun MaskPreview(m: MaskState, ar: Float, c1: Int, c2: Int, modifier: Modifier) {
+fun MaskPreview(shape: Int, m: MaskState, ar: Float, c1: Int, c2: Int, modifier: Modifier) {
     val bw = 480
     val bh = (bw / ar).toInt().coerceAtLeast(2)
-    val bmp = remember(m.shape, m.size, m.text, m.outline, ar, c1, c2) {
-        renderMask(bw, bh, m.shape, m.size, m.text, m.outline, c1, c2)
+    val bmp = remember(shape, m.size, m.text, m.outline, ar, c1, c2) {
+        renderMask(bw, bh, shape, m.size, m.text, m.outline, c1, c2)
     }
     Image(bmp.asImageBitmap(), null, modifier, contentScale = ContentScale.FillBounds)
+}
+
+/** Mask: जो layer चुनी है (टाइमलाइन में छुओ) उसी पर लगता है */
+@Composable
+fun LayerMaskPanel(m: MaskState, layer: String, label: String, cur: Int, onShape: (Int) -> Unit, onAllClips: (Int) -> Unit) {
+    Text("🎭 Mask (cut a layer into a shape)", style = MaterialTheme.typography.titleSmall)
+    Text("Selected layer: $label", fontSize = 13.sp)
+    Text("Tap any layer in the timeline (video clip, photo, video overlay) to select it — the mask goes on that layer only.", fontSize = 11.sp)
+    if (layer == "title" || layer == "ticker") {
+        Text("Titles and the news bar cannot be masked. Select a video clip, photo or video overlay in the timeline.", fontSize = 12.sp)
+        return
+    }
+    Spacer(Modifier.height(6.dp))
+    ChipRow(if (layer == "clip") maskNames else maskNames.take(12), cur) { onShape(it) }
+    if (layer == "clip") {
+        if (cur > 0) {
+            Spacer(Modifier.height(4.dp))
+            Text("The outside area uses the 🌄 Background color or gradient (black if none).", fontSize = 11.sp)
+            Text("Size: ${(m.size * 100).toInt()}%", fontSize = 12.sp)
+            Slider(value = m.size, valueRange = 0.3f..1f, onValueChange = { m.size = it })
+            if (cur == 12) {
+                OutlinedTextField(
+                    value = m.text, onValueChange = { m.text = it.take(24) },
+                    label = { Text("Text inside the mask") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                Text("Tip: use short, bold words (like MAHABHARAT or your channel name).", fontSize = 11.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = m.outline, onCheckedChange = { m.outline = it })
+                Spacer(Modifier.width(8.dp))
+                Text("White outline around the shape", fontSize = 13.sp)
+            }
+            OutlinedButton(onClick = { onAllClips(cur) }) { Text("Apply this shape to ALL video clips", fontSize = 12.sp) }
+        }
+    }
 }
 
 @Composable

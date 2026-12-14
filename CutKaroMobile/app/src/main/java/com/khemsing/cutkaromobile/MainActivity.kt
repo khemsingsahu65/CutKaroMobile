@@ -136,7 +136,7 @@ fun natCompare(a: String, b: String): Int {
     return (a.length - i) - (b.length - j)
 }
 
-data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false, val speed: Float = 1f, val vol: Float = 1f, val zoom: Float = 1f, val rot: Int = 0, val flip: Boolean = false)
+data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false, val speed: Float = 1f, val vol: Float = 1f, val zoom: Float = 1f, val rot: Int = 0, val flip: Boolean = false, val mask: Int = 0)
 data class Title(val text: String, val startMs: Long, val durMs: Long, val style: Int, val px: Float = -2f, val py: Float = -2f)
 /** वीडियो के ऊपर लगने वाली फोटो / लोगो। x, y: -1..1 (बीच = 0), size: चौड़ाई का हिस्सा */
 data class Pic(val uri: Uri, val name: String, val startMs: Long, val durMs: Long, val x: Float, val y: Float, val size: Float, val rot: Float = 0f, val flip: Boolean = false, val alpha: Float = 1f, val anim: Int = 0, val mask: Int = 0)
@@ -1812,6 +1812,7 @@ fun Editor(speak: (String) -> Unit) {
     var transSel by remember { mutableIntStateOf(0) }
     var decoLetter by remember { mutableIntStateOf(0) }
     val maskS = remember { MaskState() }
+    var layer by remember { mutableStateOf("clip") }
     val tick = remember { TickerState() }
     var drawOpen by remember { mutableStateOf(false) }
     var drawFrame by remember { mutableStateOf<Bitmap?>(null) }
@@ -2385,7 +2386,13 @@ fun Editor(speak: (String) -> Unit) {
                     val pr = if (bgSel > 0) bgPresets[bgSel - 1] else null
                     ovs.add(BgOverlay(pr?.c1 ?: 0, pr?.c2 ?: 0, if (bgSel < 0) bgImg else null, srcAspect, fmtSel == 0 || bgFit, rg))
                 }
-                if (maskS.shape > 0) { val mpr = if (bgSel > 0) bgPresets[bgSel - 1] else null; ovs.add(MaskOverlay(maskS.shape, maskS.size, maskS.text, maskS.outline, mpr?.c1 ?: 0xFF000000.toInt(), mpr?.c2 ?: 0xFF000000.toInt())) }
+                if (clips.any { it.mask > 0 }) {
+                    val mpr = if (bgSel > 0) bgPresets[bgSel - 1] else null
+                    val mr = mutableListOf<Triple<Long, Long, Int>>()
+                    var macc = 0L
+                    for (c in clips) { val l = lenOf(c); mr.add(Triple(macc, macc + l, c.mask)); macc += l }
+                    ovs.add(MaskOverlay(mr, maskS.size, maskS.text, maskS.outline, mpr?.c1 ?: 0xFF000000.toInt(), mpr?.c2 ?: 0xFF000000.toInt()))
+                }
                 if (decoLetter > 0 || decoVig > 0 || decoBorder > 0) ovs.add(DecoOverlay(decoLetter, decoVig, decoBorder))
                 if (titles.isNotEmpty() || imgs.isNotEmpty()) ovs.add(FrameOverlay(titles, imgs))
                 if (tick.on && tick.text.isNotBlank()) ovs.add(TickerOverlay(tick.cfg()))
@@ -2603,7 +2610,7 @@ fun Editor(speak: (String) -> Unit) {
                     }
                 )
                 pips.forEachIndexed { pk, pv ->
-                    key(pv) { PipPreview(pv, pk == pipSel, { pipSel = pk; panel = "pip" }, bw, bh, ar, { playing }, { globalPos() }) }
+                    key(pv) { PipPreview(pv, pk == pipSel, { pipSel = pk; layer = "pip"; if (panel != "mask") panel = "pip" }, bw, bh, ar, { playing }, { globalPos() }) }
                 }
                 if (bgSel != 0) {
                     val bgp = if (bgSel > 0) bgPresets[bgSel - 1] else null
@@ -2630,7 +2637,8 @@ fun Editor(speak: (String) -> Unit) {
                         }
                     }
                 }
-                if (maskS.shape > 0) { val mpr = if (bgSel > 0) bgPresets[bgSel - 1] else null; MaskPreview(maskS, ar, mpr?.c1 ?: 0xFF000000.toInt(), mpr?.c2 ?: 0xFF000000.toInt(), Modifier.fillMaxSize()) }
+                val cmask = clips.getOrNull(sel)?.mask ?: 0
+                if (cmask > 0) { val mpr = if (bgSel > 0) bgPresets[bgSel - 1] else null; MaskPreview(cmask, maskS, ar, mpr?.c1 ?: 0xFF000000.toInt(), mpr?.c2 ?: 0xFF000000.toInt(), Modifier.fillMaxSize()) }
                 if (decoLetter > 0 || decoVig > 0 || decoBorder > 0) DecoPreview(decoLetter, decoVig, decoBorder, Modifier.fillMaxSize())
                 // फोटो / लोगो
                 val bwPx = with(density) { bw.toPx() }
@@ -2640,7 +2648,7 @@ fun Editor(speak: (String) -> Unit) {
                         val b0 = previewBmps[p.uri.toString()]
                         val b = if (b0 == null) null else remember(b0, p.mask) { maskedBmp(b0, p.mask) }
                         if (b != null) {
-                            PicBox(p, b, bw, bh, pi == picSel, { picSel = pi }, if (playing) posMs else -1L) { n ->
+                            PicBox(p, b, bw, bh, pi == picSel, { picSel = pi; layer = "pic" }, if (playing) posMs else -1L) { n ->
                                 pics = pics.toMutableList().also { l -> if (pi in l.indices) l[pi] = n }
                             }
                         }
@@ -2697,7 +2705,7 @@ fun Editor(speak: (String) -> Unit) {
                         style = if (st.outline) TextStyle(shadow = Shadow(Color.Black, blurRadius = 8f)) else TextStyle.Default
                     )
                 }
-                TickerPreview(tick, posMs, bh, ar, panel == "ticker") { panel = "ticker"; cat = "text" }
+                TickerPreview(tick, posMs, bh, ar, panel == "ticker") { layer = "ticker"; if (panel != "mask") { panel = "ticker"; cat = "text" } }
                 // फेड (live)
                 val fi = fadeMs[fadeInSel]
                 val fo = fadeMs[fadeOutSel]
@@ -2758,11 +2766,11 @@ fun Editor(speak: (String) -> Unit) {
                                     .fillMaxHeight().padding(2.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (i == picSel) Color(0xFFFFA000) else Color(0xFFEF6C00))
-                                    .clickable { picSel = i; panel = "ovl" }
+                                    .clickable { picSel = i; layer = "pic"; if (panel != "mask") panel = "ovl" }
                                     .pointerInput(i) {
                                         detectHorizontalDragGestures { ch, d ->
                                             ch.consume()
-                                            picSel = i
+                                            picSel = i; layer = "pic"
                                             val cur = pics.getOrNull(i) ?: return@detectHorizontalDragGestures
                                             val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
                                             pics = pics.toMutableList().also {
@@ -2802,11 +2810,11 @@ fun Editor(speak: (String) -> Unit) {
                                     .fillMaxHeight().padding(2.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (pk == pipSel) Color(0xFF00BFA5) else Color(0xFF00897B))
-                                    .clickable { pipSel = pk; panel = "pip" }
+                                    .clickable { pipSel = pk; layer = "pip"; if (panel != "mask") panel = "pip" }
                                     .pointerInput(pv) {
                                         detectHorizontalDragGestures { ch, d ->
                                             ch.consume()
-                                            pipSel = pk
+                                            pipSel = pk; layer = "pip"
                                             val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
                                             pv.startMs = (pv.startMs + dMs).coerceIn(0L, maxOf(totalMs - 500L, 0L))
                                         }
@@ -2832,6 +2840,7 @@ fun Editor(speak: (String) -> Unit) {
                                     RoundedCornerShape(6.dp)
                                 )
                                 .clickable {
+                                    layer = "clip"
                                     lockedSel = null
                                     gotoClip(i, clipsNow)
                                     seekGlobal(startIn(clipsNow, i) + 1)
@@ -2922,7 +2931,7 @@ fun Editor(speak: (String) -> Unit) {
                                     .fillMaxHeight().padding(2.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(Color(0xFF8E24AA))
-                                    .clickable { dlgIdx = i; dlg = titles.getOrNull(i) ?: t }
+                                    .clickable { layer = "title"; dlgIdx = i; dlg = titles.getOrNull(i) ?: t }
                                     .pointerInput(i) {
                                         detectHorizontalDragGestures { ch, d ->
                                             ch.consume()
@@ -2963,10 +2972,10 @@ fun Editor(speak: (String) -> Unit) {
                                 .width((maxOf(tEnd - tick.startMs, 500L) / 1000f * DP_PER_SEC).dp)
                                 .fillMaxHeight().padding(2.dp).clip(RoundedCornerShape(6.dp))
                                 .background(if (panel == "ticker") Color(0xFFE53935) else Color(0xFFB71C1C))
-                                .clickable { panel = "ticker"; cat = "text" }
+                                .clickable { layer = "ticker"; if (panel != "mask") { panel = "ticker"; cat = "text" } }
                                 .pointerInput(Unit) {
                                     detectHorizontalDragGestures { ch, d ->
-                                        ch.consume(); panel = "ticker"; cat = "text"
+                                        ch.consume(); layer = "ticker"; if (panel != "mask") { panel = "ticker"; cat = "text" }
                                         val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
                                         tick.startMs = (tick.startMs + dMs).coerceIn(0L, maxOf(totalMs - 500L, 0L))
                                     }
@@ -3410,7 +3419,26 @@ fun Editor(speak: (String) -> Unit) {
                         }) { Text("✏ Start drawing here") }
                         if (sel < 0) Text("Add a video first.", fontSize = 11.sp)
                     }
-                    "mask" -> Part { MaskPanel(maskS) }
+                    "mask" -> Part {
+                        val lbl = when (layer) {
+                            "pic" -> pics.getOrNull(picSel)?.let { "Photo: " + it.name } ?: "none"
+                            "pip" -> pips.getOrNull(pipSel)?.let { "Video overlay: " + it.name } ?: "none"
+                            "title" -> "Title"
+                            "ticker" -> "News ticker"
+                            else -> if (sel >= 0) "Video clip " + (sel + 1) else "none"
+                        }
+                        val curM = when (layer) {
+                            "pic" -> pics.getOrNull(picSel)?.mask ?: 0
+                            "pip" -> pips.getOrNull(pipSel)?.mask ?: 0
+                            "clip" -> clips.getOrNull(sel)?.mask ?: 0
+                            else -> 0
+                        }
+                        LayerMaskPanel(maskS, layer, lbl, curM, { v ->
+                            if (layer == "pic") { pics.getOrNull(picSel)?.let { q -> pics = pics.toMutableList().also { it[picSel] = q.copy(mask = v) } } }
+                            else if (layer == "pip") { pips.getOrNull(pipSel)?.mask = v }
+                            else if (layer == "clip") { clips.getOrNull(sel)?.let { q -> clips = clips.toMutableList().also { it[sel] = q.copy(mask = v) } } }
+                        }, { v -> clips = clips.map { it.copy(mask = v) } })
+                    }
                     "ticker" -> Part { TickerPanel(tick, posMs) }
                     "deco" -> Part { DecoPanel(decoLetter, decoVig, decoBorder, { decoLetter = it }, { decoVig = it }, { decoBorder = it }) }
                     "fmt" -> Part {
