@@ -62,7 +62,7 @@ class PipState {
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
-fun pipSequence(p: PipState, totalMs: Long, outAspect: Float): EditedMediaItemSequence {
+fun pipSequence(p: PipState, totalMs: Long, outAspect: Float, useMask: Boolean = true): EditedMediaItemSequence {
     val start = p.startMs.coerceIn(0L, maxOf(totalMs - 500L, 0L))
     val room = maxOf(totalMs - start, 500L)
     val end = if (p.durMs > 0) minOf(p.durMs, room) else room
@@ -73,7 +73,7 @@ fun pipSequence(p: PipState, totalMs: Long, outAspect: Float): EditedMediaItemSe
     ).setRemoveAudio(p.mute)
         .setEffects(Effects(listOf<AudioProcessor>(), buildList<Effect> {
             add(Presentation.createForAspectRatio(outAspect, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
-            if (p.mask > 0) add(ShapeMaskEffect(shapeAlphaBitmap(512, (512f / outAspect).toInt(), p.mask)))
+            if (p.mask > 0 && useMask) add(ShapeMaskEffect(shapeAlphaBitmap(512, (512f / outAspect).toInt(), p.mask)))
         }))
         .build()
     val b = EditedMediaItemSequence.Builder()

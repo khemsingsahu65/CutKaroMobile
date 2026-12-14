@@ -1725,6 +1725,7 @@ fun Editor(speak: (String) -> Unit) {
     var exporting by remember { mutableStateOf(false) }
     val trHolder = remember { arrayOfNulls<Transformer>(1) }
     var doneDlg by remember { mutableStateOf(false) }
+    val errHolder = remember { arrayOfNulls<String>(1) }
     var crashTxt by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         try {
@@ -2312,7 +2313,7 @@ fun Editor(speak: (String) -> Unit) {
         try { File(ctx.cacheDir, "cutkaro_out.mp4").delete() } catch (_: Throwable) {}
     }
 
-    fun doExport() {
+    fun doExport(stage: Int = 0) {
         if (clips.isEmpty() || exporting) return
         player.pause()
         musicPlayer.pause(); voicePlayer.pause(); sfxPlayer.pause()
@@ -2358,7 +2359,7 @@ fun Editor(speak: (String) -> Unit) {
                 val seq = EditedMediaItemSequence.Builder().apply { items.forEach { addItem(it) } }.build()
                 val seqs = mutableListOf(seq)
                 val pipOutAspect = when (fmtSel) { 1 -> 16f / 9f; 2 -> 9f / 16f; 3 -> 1f; else -> srcAspect }
-                pips.forEachIndexed { pk, pv -> seqs.add(1 + pk, pipSequence(pv, totalMs, pipOutAspect)) }
+                if (stage < 2) pips.forEachIndexed { pk, pv -> seqs.add(1 + pk, pipSequence(pv, totalMs, pipOutAspect, stage < 1)) }
                 music?.let { mu ->
                     val vp = ChannelMixingAudioProcessor()
                     vp.putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(musicVol))
@@ -2420,9 +2421,9 @@ fun Editor(speak: (String) -> Unit) {
                 if (tick.on && tick.text.isNotBlank()) ovs.add(TickerOverlay(tick.cfg()))
                 if (transSel > 0 && clips.size > 1) ovs.add(TransOverlay(clipBoundaries(clips), transHalfMs[transSel], transColors[transSel], transSel))
                 if (fadeInSel > 0 || fadeOutSel > 0) ovs.add(FadeOverlay(totalMs, fadeMs[fadeInSel], fadeMs[fadeOutSel]))
-                if (ovs.isNotEmpty()) vfx.add(OverlayEffect(ImmutableList.copyOf(ovs)))
+                if (stage < 3 && ovs.isNotEmpty()) vfx.add(OverlayEffect(ImmutableList.copyOf(ovs)))
                 val compB = Composition.Builder(seqs).setEffects(Effects(listOf<AudioProcessor>(), vfx))
-                if (pips.isNotEmpty()) compB.setVideoCompositorSettings(pipSettings(pips.toList()))
+                if (stage < 2 && pips.isNotEmpty()) compB.setVideoCompositorSettings(pipSettings(pips.toList()))
                 val comp = compB.build()
                 val out = File(ctx.cacheDir, "cutkaro_out.mp4").also { it.delete() }
                 val tr = transformerBuilder(ctx, expQ).addListener(object : Transformer.Listener {
@@ -2430,14 +2431,22 @@ fun Editor(speak: (String) -> Unit) {
                         exporting = false
                         val ok = saveToMovies(ctx, out)
                         shareTick++
-                        status = if (ok) "Done! Saved in Movies/CutKaro" else "Could not save"
+                        status = if (ok) "Done! Saved in Movies/CutKaro" + (when (stage) { 1 -> " (video overlay mask was skipped)"; 2 -> " (video overlays were skipped)"; 3 -> " (all overlays were skipped)"; else -> "" }) else "Could not save"
+                        if (stage > 0) crashTxt = "The video was made only after removing some effects (step $stage). Please send this text to Claude:\n\n" + (errHolder[0] ?: "")
                         trHolder[0] = null
                         if (ok) { doneDlg = true; playLast(ctx) }
                         speak("Khemsing Sahu ji, your video has been exported")
                     }
                     override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                        if (stage == 0) errHolder[0] = android.util.Log.getStackTraceString(exportException).take(3000)
                         exporting = false
-                        status = "Export error: ${exportException.errorCodeName}"
+                        if (stage < 3) {
+                            status = "Export error ${exportException.errorCodeName} — trying a simpler way (step ${stage + 1})…"
+                            doExport(stage + 1)
+                        } else {
+                            status = "Export error: ${exportException.errorCodeName}"
+                            crashTxt = "Export failed even without overlays. Please send this text to Claude:\n\n" + (errHolder[0] ?: "")
+                        }
                     }
                 }).build()
                 trHolder[0] = tr
