@@ -1725,6 +1725,11 @@ fun Editor(speak: (String) -> Unit) {
     var exporting by remember { mutableStateOf(false) }
     val trHolder = remember { arrayOfNulls<Transformer>(1) }
     var doneDlg by remember { mutableStateOf(false) }
+    var expStart by remember { mutableStateOf(0L) }
+    var expNow by remember { mutableStateOf(0L) }
+    LaunchedEffect(exporting) {
+        while (exporting) { expNow = System.currentTimeMillis(); delay(500) }
+    }
     val errHolder = remember { arrayOfNulls<String>(1) }
     var crashTxt by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
@@ -2315,6 +2320,7 @@ fun Editor(speak: (String) -> Unit) {
 
     fun doExport(stage: Int = 0) {
         if (clips.isEmpty() || exporting) return
+        if (stage == 0) { expStart = System.currentTimeMillis(); expNow = expStart }
         player.pause()
         musicPlayer.pause(); voicePlayer.pause(); sfxPlayer.pause()
         exporting = true; progress = 0f; status = "Exporting…"
@@ -2438,7 +2444,7 @@ fun Editor(speak: (String) -> Unit) {
                         speak("Khemsing Sahu ji, your video has been exported")
                     }
                     override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                        if (stage == 0) errHolder[0] = android.util.Log.getStackTraceString(exportException).take(3000)
+                        if (stage == 0) errHolder[0] = "Progress at failure: ${(progress * 100).toInt()}%\nCode: ${exportException.errorCodeName}\nCauses:\n" + causeChain(exportException) + "\n" + android.util.Log.getStackTraceString(exportException).take(1500)
                         exporting = false
                         if (stage < 3) {
                             status = "Export error ${exportException.errorCodeName} — trying a simpler way (step ${stage + 1})…"
@@ -2475,9 +2481,27 @@ fun Editor(speak: (String) -> Unit) {
             title = { Text("Exporting your video…") },
             text = {
                 Column {
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    fun hms(ms: Long): String { val t = maxOf(ms, 0L) / 1000; return "%d:%02d:%02d".format(t / 3600, (t / 60) % 60, t % 60) }
+                    val el = maxOf(expNow - expStart, 0L)
+                    val pr = progress.coerceIn(0f, 1f)
+                    val rem = if (pr > 0.03f) (el * (1f - pr) / pr).toLong() else -1L
+                    val spd = if (el > 2000L) (pr * totalMs) / el.toFloat() else 0f
+                    LinearProgressIndicator(progress = { pr }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(4.dp))
+                    Text("${(pr * 100).toInt()}%", fontSize = 20.sp)
                     Spacer(Modifier.height(6.dp))
-                    Text("${(progress * 100).toInt()}%  — please keep the app open", fontSize = 13.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) { Text("Time elapsed", fontSize = 11.sp); Text(hms(el), fontSize = 16.sp) }
+                        Column(Modifier.weight(1f)) { Text("Time left (estimate)", fontSize = 11.sp); Text(if (rem >= 0) hms(rem) else "· · ·", fontSize = 16.sp) }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) { Text("Video length", fontSize = 11.sp); Text(hms(totalMs), fontSize = 16.sp) }
+                        Column(Modifier.weight(1f)) { Text("Speed", fontSize = 11.sp); Text(if (spd > 0f) "%.1f×".format(spd) else "· · ·", fontSize = 16.sp) }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(status, fontSize = 11.sp, maxLines = 2)
+                    Text("Please keep the app open", fontSize = 11.sp)
                 }
             },
             confirmButton = { OutlinedButton(onClick = { cancelExport() }) { Text("✖ Cancel") } }
@@ -2500,7 +2524,7 @@ fun Editor(speak: (String) -> Unit) {
     crashTxt?.let { ct ->
         AlertDialog(
             onDismissRequest = { crashTxt = null },
-            title = { Text("The app closed last time") },
+            title = { Text("Details — please send to Claude") },
             text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) { Text(ct, fontSize = 10.sp) } },
             confirmButton = {
                 Button(onClick = {

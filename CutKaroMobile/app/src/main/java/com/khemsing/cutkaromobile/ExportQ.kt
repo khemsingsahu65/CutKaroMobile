@@ -10,6 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Clock
+import androidx.media3.transformer.DefaultAssetLoaderFactory
+import androidx.media3.transformer.DefaultDecoderFactory
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
@@ -23,6 +26,10 @@ var lastSavedUri: Uri? = null
 @androidx.annotation.OptIn(UnstableApi::class)
 fun transformerBuilder(ctx: Context, q: Int): Transformer.Builder {
     val b = Transformer.Builder(ctx)
+    // hardware decoder न मिले तो software decoder पर चले (दो video एक साथ चलाने में ज़रूरी)
+    b.setAssetLoaderFactory(
+        DefaultAssetLoaderFactory(ctx, DefaultDecoderFactory.Builder(ctx).setEnableDecoderFallback(true).build(), Clock.DEFAULT)
+    )
     if (q in 1..4) {
         b.setEncoderFactory(
             DefaultEncoderFactory.Builder(ctx)
@@ -31,6 +38,19 @@ fun transformerBuilder(ctx: Context, q: Int): Transformer.Builder {
         )
     }
     return b
+}
+
+/** गड़बड़ी की पूरी वजह की लड़ी (cause chain) */
+fun causeChain(e: Throwable): String {
+    val sb = StringBuilder()
+    var c: Throwable? = e
+    var n = 0
+    while (c != null && n < 6) {
+        sb.append(c.javaClass.simpleName).append(": ").append((c.message ?: "").take(220)).append("\n")
+        c = c.cause
+        n++
+    }
+    return sb.toString()
 }
 
 /** बनी हुई video को सीधे player (Gallery / Photos) में चलाता है */
