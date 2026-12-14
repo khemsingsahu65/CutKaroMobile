@@ -198,14 +198,13 @@ fun MaskPreview(shape: Int, m: MaskState, ar: Float, c1: Int, c2: Int, modifier:
 @Composable
 fun LayerMaskPanel(m: MaskState, layer: String, label: String, cur: Int, onShape: (Int) -> Unit, onAllClips: (Int) -> Unit) {
     Text("🎭 Mask (cut a layer into a shape)", style = MaterialTheme.typography.titleSmall)
-    Text("Selected layer: $label", fontSize = 13.sp)
-    Text("Tap any layer in the timeline (video clip, photo, video overlay) to select it — the mask goes on that layer only.", fontSize = 11.sp)
+    Text("Selected: $label", fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     if (layer == "title" || layer == "ticker") {
         Text("Titles and the news bar cannot be masked. Select a video clip, photo or video overlay in the timeline.", fontSize = 12.sp)
         return
     }
-    Spacer(Modifier.height(6.dp))
     ChipRow(if (layer == "clip") maskNames else maskNames.take(12), cur) { onShape(it) }
+    Text("Tap any layer in the timeline to select it — the mask goes on that layer only.", fontSize = 11.sp)
     if (layer == "clip") {
         if (cur > 0) {
             Spacer(Modifier.height(4.dp))
