@@ -1725,6 +1725,7 @@ fun Editor(speak: (String) -> Unit) {
     var exporting by remember { mutableStateOf(false) }
     val trHolder = remember { arrayOfNulls<Transformer>(1) }
     var doneDlg by remember { mutableStateOf(false) }
+    var pipReport by remember { mutableStateOf("") }
     var expStart by remember { mutableStateOf(0L) }
     var expNow by remember { mutableStateOf(0L) }
     LaunchedEffect(exporting) {
@@ -2320,7 +2321,7 @@ fun Editor(speak: (String) -> Unit) {
 
     fun doExport(stage: Int = 0) {
         if (clips.isEmpty() || exporting) return
-        if (stage == 0) { expStart = System.currentTimeMillis(); expNow = expStart }
+        if (stage == 0) { expStart = System.currentTimeMillis(); expNow = expStart; pipReport = "" }
         player.pause()
         musicPlayer.pause(); voicePlayer.pause(); sfxPlayer.pause()
         exporting = true; progress = 0f; status = "Exporting…"
@@ -2454,6 +2455,7 @@ fun Editor(speak: (String) -> Unit) {
                         exporting = false
                         val ok = saveToMovies(ctx, out)
                         shareTick++
+                        pipReport = pipReport + if (pips.isNotEmpty()) "\nDONE stage $stage: calls=${PipDiag.calls} active=${PipDiag.active} drawn=${PipDiag.drawn} ${PipDiag.err.take(160)}" else ""
                         val pipInfo = if (pips.isNotEmpty()) " [PiP calls=${PipDiag.calls} active=${PipDiag.active} drawn=${PipDiag.drawn} ${PipDiag.err.take(90)}]" else ""
                         status = if (ok) "Done! Saved in Movies/CutKaro" + (when (stage) { 1 -> " (video overlay mask was skipped)"; 2 -> " (video overlays were skipped)"; 3 -> " (all overlays were skipped)"; else -> "" } + pipInfo) else "Could not save"
                         if (stage == 0 && pips.isNotEmpty() && PipDiag.drawn == 0) crashTxt = "Video overlay was NOT drawn. Please send this text to Claude:\n\n" + PipDiag.err
@@ -2463,6 +2465,7 @@ fun Editor(speak: (String) -> Unit) {
                         speak("Khemsing Sahu ji, your video has been exported")
                     }
                     override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                        pipReport = pipReport + "\nERROR stage $stage: ${exportException.errorCodeName} | PiP calls=${PipDiag.calls} active=${PipDiag.active} drawn=${PipDiag.drawn} ${PipDiag.err.take(120)} | " + (exportException.cause?.toString() ?: "").take(160)
                         if (stage == 0) errHolder[0] = "Progress at failure: ${(progress * 100).toInt()}%\nCode: ${exportException.errorCodeName}\nCauses:\n" + causeChain(exportException) + "\n" + android.util.Log.getStackTraceString(exportException).take(1500)
                         exporting = false
                         if (stage < 3) {
@@ -4129,6 +4132,7 @@ fun Editor(speak: (String) -> Unit) {
                         if (exporting) OutlinedButton(onClick = { cancelExport() }, modifier = Modifier.fillMaxWidth()) { Text("✖ Cancel export") }
                         if (exporting) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
                         Text("After it is made, the video will be in Movies/CutKaro and a voice will announce it.", fontSize = 11.sp)
+                        if (pipReport.isNotEmpty()) Text(pipReport, fontSize = 12.sp, color = Color(0xFFFFEB3B))
                         ExportExtras(expQ, { expQ = it; prefs.edit().putInt("expQ", it).apply() }, ctx, shareTick >= 0 && lastSavedUri != null, { status = "First export a video" })
                         Text("Size: ${formats[fmtSel]} • Color: ${looks[lookSel]} • Titles: ${titles.size} • Photos: ${pics.size}" +
                             (if (music != null) " • Music ✓" else ""), fontSize = 11.sp)
