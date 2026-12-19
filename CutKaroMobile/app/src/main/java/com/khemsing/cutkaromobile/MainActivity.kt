@@ -2364,7 +2364,7 @@ fun Editor(speak: (String) -> Unit) {
                 }
                 val seq = EditedMediaItemSequence.Builder().apply { items.forEach { addItem(it) } }.build()
                 val seqs = mutableListOf(seq)
-                PipDiag.drawn = 0; PipDiag.err = ""
+                PipDiag.drawn = 0; PipDiag.calls = 0; PipDiag.active = 0; PipDiag.err = ""
                 val pipOutAspect = when (fmtSel) { 1 -> 16f / 9f; 2 -> 9f / 16f; 3 -> 1f; else -> srcAspect }
                 // NEW PiP: drawn as an overlay (PipOverlay) — no compositor, no gaps. Only its sound (if on) is a separate audio sequence.
                 if (stage < 2) pips.forEach { pv ->
@@ -2454,7 +2454,8 @@ fun Editor(speak: (String) -> Unit) {
                         exporting = false
                         val ok = saveToMovies(ctx, out)
                         shareTick++
-                        status = if (ok) "Done! Saved in Movies/CutKaro" + (when (stage) { 1 -> " (video overlay mask was skipped)"; 2 -> " (video overlays were skipped)"; 3 -> " (all overlays were skipped)"; else -> "" }) else "Could not save"
+                        val pipInfo = if (pips.isNotEmpty()) " [PiP calls=${PipDiag.calls} active=${PipDiag.active} drawn=${PipDiag.drawn} ${PipDiag.err.take(90)}]" else ""
+                        status = if (ok) "Done! Saved in Movies/CutKaro" + (when (stage) { 1 -> " (video overlay mask was skipped)"; 2 -> " (video overlays were skipped)"; 3 -> " (all overlays were skipped)"; else -> "" } + pipInfo) else "Could not save"
                         if (stage == 0 && pips.isNotEmpty() && PipDiag.drawn == 0) crashTxt = "Video overlay was NOT drawn. Please send this text to Claude:\n\n" + PipDiag.err
                         if (stage > 0) crashTxt = "The video was made only after removing some effects (step $stage). Please send this text to Claude:\n\n" + (errHolder[0] ?: "")
                         trHolder[0] = null
@@ -2529,7 +2530,7 @@ fun Editor(speak: (String) -> Unit) {
         AlertDialog(
             onDismissRequest = { doneDlg = false },
             title = { Text("✅ Video is ready!") },
-            text = { Text("Saved in Movies/CutKaro. Tap Play to watch it, or Open folder to see it.") },
+            text = { Text("Saved in Movies/CutKaro. Tap Play to watch it, or Open folder to see it." + (if (pips.isNotEmpty()) "\n\nPiP report: calls=${PipDiag.calls}  active=${PipDiag.active}  drawn=${PipDiag.drawn}\n${PipDiag.err.take(200)}" else "")) },
             confirmButton = { Button(onClick = { playLast(ctx) }) { Text("▶ Play") } },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
