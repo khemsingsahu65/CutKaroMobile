@@ -14,6 +14,11 @@ import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 
+object PipDiag {
+    @Volatile var drawn = 0
+    @Volatile var err = ""
+}
+
 /**
  * NEW video-over-video (PiP) for export. It does NOT use the Media3 compositor / gaps at all.
  * Every output frame, the overlay video's matching frame is read, cropped to the frame shape,
@@ -51,18 +56,21 @@ class PipOverlay(private val ctx: Context, private val pips: List<PipState>, pri
             if (rot == 90 || rot == 270) { val t = vw; vw = vh; vh = t }
             if (vw <= 0 || vh <= 0) { vw = 16; vh = 9 }
             Src(r, vw, vh)
-        } catch (e: Throwable) { null }
+        } catch (e: Throwable) { PipDiag.err = "open: " + e.javaClass.simpleName + ": " + e.message; null }
     }
 
     private fun frameOf(p: PipState, s: Src, relMs: Long, tw: Int): Bitmap? {
         val q = relMs / 50L   // 20 frames per second is enough for a small window
         if (q == s.lastQ && s.last != null) return s.last
         val th = (tw.toLong() * s.vh / s.vw).toInt().coerceAtLeast(2)
-        val b = try {
+        var b: Bitmap? = try {
             if (android.os.Build.VERSION.SDK_INT >= 27)
                 s.r.getScaledFrameAtTime(relMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST, tw, th)
             else s.r.getFrameAtTime(relMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
-        } catch (e: Throwable) { null }
+        } catch (e: Throwable) { PipDiag.err = "frame1: " + e.javaClass.simpleName + ": " + e.message; null }
+        if (b == null) b = try { s.r.getFrameAtTime(relMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) } catch (e: Throwable) { PipDiag.err = "frame2: " + e.javaClass.simpleName + ": " + e.message; null }
+        if (b == null) b = try { s.r.frameAtTime } catch (e: Throwable) { null }
+        if (b == null) PipDiag.err = PipDiag.err + " | no frame at " + relMs + "ms"
         if (b != null) { s.lastQ = q; s.last = b }
         return b ?: s.last
     }
@@ -97,6 +105,7 @@ class PipOverlay(private val ctx: Context, private val pips: List<PipState>, pri
             } else {
                 val ch = (f.width / wa).toInt(); Rect(0, (f.height - ch) / 2, f.width, (f.height + ch) / 2)
             }
+            PipDiag.drawn++
             wc.drawBitmap(f, srcR, RectF(0f, 0f, ww.toFloat(), wh.toFloat()), pt)
             if (p.mask > 0) {
                 val mp = Paint(Paint.ANTI_ALIAS_FLAG)

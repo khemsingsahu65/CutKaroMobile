@@ -2364,8 +2364,25 @@ fun Editor(speak: (String) -> Unit) {
                 }
                 val seq = EditedMediaItemSequence.Builder().apply { items.forEach { addItem(it) } }.build()
                 val seqs = mutableListOf(seq)
+                PipDiag.drawn = 0; PipDiag.err = ""
                 val pipOutAspect = when (fmtSel) { 1 -> 16f / 9f; 2 -> 9f / 16f; 3 -> 1f; else -> srcAspect }
-                if (stage < 2) pips.forEachIndexed { pk, pv -> seqs.add(1 + pk, pipSequence(pv, totalMs, pipOutAspect, stage < 1)) }
+                // NEW PiP: drawn as an overlay (PipOverlay) — no compositor, no gaps. Only its sound (if on) is a separate audio sequence.
+                if (stage < 2) pips.forEach { pv ->
+                    if (!pv.mute && pv.uri != null) {
+                        val st = pv.startMs.coerceIn(0L, maxOf(totalMs - 500L, 0L))
+                        val room = maxOf(totalMs - st, 500L)
+                        val en = if (pv.durMs > 0) minOf(pv.durMs, room) else room
+                        val ai2 = EditedMediaItem.Builder(
+                            MediaItem.Builder().setUri(pv.uri!!).setClippingConfiguration(
+                                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(0).setEndPositionMs(en).build()
+                            ).build()
+                        ).setRemoveVideo(true).build()
+                        val sb = EditedMediaItemSequence.Builder()
+                        if (st > 0L) sb.addGap(st * 1000L)
+                        sb.addItem(ai2)
+                        seqs.add(sb.build())
+                    }
+                }
                 music?.let { mu ->
                     val vp = ChannelMixingAudioProcessor()
                     vp.putChannelMixingMatrix(ChannelMixingMatrix.create(1, 1).scaleBy(musicVol))
@@ -2422,6 +2439,7 @@ fun Editor(speak: (String) -> Unit) {
                     for (c in clips) { val l = lenOf(c); mr.add(Triple(macc, macc + l, c.mask)); macc += l }
                     ovs.add(MaskOverlay(mr, maskS.size, maskS.text, maskS.outline, mpr?.c1 ?: 0xFF000000.toInt(), mpr?.c2 ?: 0xFF000000.toInt(), if (bgSel < 0) bgImg else null))
                 }
+                if (stage < 2 && pips.isNotEmpty()) ovs.add(PipOverlay(ctx, pips.toList(), pipOutAspect))
                 if (decoLetter > 0 || decoVig > 0 || decoBorder > 0) ovs.add(DecoOverlay(decoLetter, decoVig, decoBorder))
                 if (titles.isNotEmpty() || imgs.isNotEmpty()) ovs.add(FrameOverlay(titles, imgs))
                 if (tick.on && tick.text.isNotBlank()) ovs.add(TickerOverlay(tick.cfg()))
@@ -2429,7 +2447,6 @@ fun Editor(speak: (String) -> Unit) {
                 if (fadeInSel > 0 || fadeOutSel > 0) ovs.add(FadeOverlay(totalMs, fadeMs[fadeInSel], fadeMs[fadeOutSel]))
                 if (stage < 3 && ovs.isNotEmpty()) vfx.add(OverlayEffect(ImmutableList.copyOf(ovs)))
                 val compB = Composition.Builder(seqs).setEffects(Effects(listOf<AudioProcessor>(), vfx))
-                if (stage < 2 && pips.isNotEmpty()) compB.setVideoCompositorSettings(pipSettings(pips.toList()))
                 val comp = compB.build()
                 val out = File(ctx.cacheDir, "cutkaro_out.mp4").also { it.delete() }
                 val tr = transformerBuilder(ctx, expQ).addListener(object : Transformer.Listener {
@@ -2438,6 +2455,7 @@ fun Editor(speak: (String) -> Unit) {
                         val ok = saveToMovies(ctx, out)
                         shareTick++
                         status = if (ok) "Done! Saved in Movies/CutKaro" + (when (stage) { 1 -> " (video overlay mask was skipped)"; 2 -> " (video overlays were skipped)"; 3 -> " (all overlays were skipped)"; else -> "" }) else "Could not save"
+                        if (stage == 0 && pips.isNotEmpty() && PipDiag.drawn == 0) crashTxt = "Video overlay was NOT drawn. Please send this text to Claude:\n\n" + PipDiag.err
                         if (stage > 0) crashTxt = "The video was made only after removing some effects (step $stage). Please send this text to Claude:\n\n" + (errHolder[0] ?: "")
                         trHolder[0] = null
                         if (ok) { doneDlg = true; playLast(ctx) }
