@@ -16,6 +16,8 @@ import androidx.media3.effect.BitmapOverlay
 
 object PipDiag {
     @Volatile var drawn = 0
+    @Volatile var calls = 0
+    @Volatile var active = 0
     @Volatile var err = ""
 }
 
@@ -76,6 +78,14 @@ class PipOverlay(private val ctx: Context, private val pips: List<PipState>, pri
     }
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        PipDiag.calls++
+        return try { build(presentationTimeUs) } catch (e: Throwable) {
+            PipDiag.err = "draw: " + e.javaClass.simpleName + ": " + e.message
+            empty ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { empty = it }
+        }
+    }
+
+    private fun build(presentationTimeUs: Long): Bitmap {
         val ms = presentationTimeUs / 1000L
         val act = pips.filter { p ->
             val rel = ms - p.startMs
@@ -85,6 +95,7 @@ class PipOverlay(private val ctx: Context, private val pips: List<PipState>, pri
             val e = empty ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { empty = it }
             return e
         }
+        PipDiag.active++
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val cv = Canvas(bmp)
         val pt = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
