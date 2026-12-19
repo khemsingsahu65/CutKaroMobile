@@ -93,31 +93,44 @@ class PipOverlay(private val ctx: Context, private val pips: List<PipState>, pri
             val dw = (w * p.size).coerceAtLeast(8f)
             val dh = dw / outAspect
             val f = frameOf(p, s, ms - p.startMs, dw.toInt().coerceAtLeast(8)) ?: continue
-            // window bitmap: centre-crop the frame to the window shape
-            val ww = dw.toInt().coerceAtLeast(2)
-            val wh = dh.toInt().coerceAtLeast(2)
-            val win = Bitmap.createBitmap(ww, wh, Bitmap.Config.ARGB_8888)
-            val wc = Canvas(win)
+            // 1) the whole overlay view (frame centre-cropped to the output shape)
+            val fwI = dw.toInt().coerceAtLeast(2)
+            val fhI = dh.toInt().coerceAtLeast(2)
+            val full = Bitmap.createBitmap(fwI, fhI, Bitmap.Config.ARGB_8888)
+            val fc = Canvas(full)
             val fa = f.width.toFloat() / f.height
-            val wa = ww.toFloat() / wh
+            val wa = fwI.toFloat() / fhI
             val srcR = if (fa > wa) {
                 val cw = (f.height * wa).toInt(); Rect((f.width - cw) / 2, 0, (f.width + cw) / 2, f.height)
             } else {
                 val ch = (f.width / wa).toInt(); Rect(0, (f.height - ch) / 2, f.width, (f.height + ch) / 2)
             }
             PipDiag.drawn++
-            wc.drawBitmap(f, srcR, RectF(0f, 0f, ww.toFloat(), wh.toFloat()), pt)
+            fc.drawBitmap(f, srcR, RectF(0f, 0f, fwI.toFloat(), fhI.toFloat()), pt)
+            // 2) crop the sides
+            val cx0 = (p.cl * fwI).toInt().coerceIn(0, fwI - 2)
+            val cy0 = (p.ct * fhI).toInt().coerceIn(0, fhI - 2)
+            val cx1 = (fwI - p.cr * fwI).toInt().coerceIn(cx0 + 2, fwI)
+            val cy1 = (fhI - p.cb * fhI).toInt().coerceIn(cy0 + 2, fhI)
+            val ww = cx1 - cx0
+            val wh = cy1 - cy0
+            val win = Bitmap.createBitmap(full, cx0, cy0, ww, wh)
+            // 3) shape mask on the (cropped) window
             if (p.mask > 0) {
+                val wc = Canvas(win)
                 val mp = Paint(Paint.ANTI_ALIAS_FLAG)
                 mp.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
                 wc.drawBitmap(shapeAlphaBitmap(ww, wh, p.mask), 0f, 0f, mp)
             }
-            val cx = w * (1f + p.x) / 2f
-            val cy = h * (1f + p.y) / 2f   // same convention as the preview: y = -1 top, +1 bottom
+            // 4) place exactly like the preview: x/y = -1..1 slide the window edge-to-edge (window never leaves the frame)
+            val left = (w - ww) * (1f + p.x) / 2f
+            val top = (h - wh) * (1f + p.y) / 2f
+            val cx = left + ww / 2f
+            val cy = top + wh / 2f
             cv.save()
             if (p.rot != 0f) cv.rotate(p.rot, cx, cy)
             pt.alpha = (p.alpha.coerceIn(0f, 1f) * 255).toInt()
-            cv.drawBitmap(win, cx - ww / 2f, cy - wh / 2f, pt)
+            cv.drawBitmap(win, left, top, pt)
             cv.restore()
             win.recycle()
         }

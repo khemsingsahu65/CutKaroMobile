@@ -59,6 +59,11 @@ class PipState {
     var mute by mutableStateOf(true)
     var alpha by mutableStateOf(1f)
     var mask by mutableIntStateOf(0)
+    /** crop: fraction of the overlay video cut away from each side (0..0.8) */
+    var cl by mutableStateOf(0f)
+    var ct by mutableStateOf(0f)
+    var cr by mutableStateOf(0f)
+    var cb by mutableStateOf(0f)
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -132,10 +137,12 @@ fun PipPreview(p: PipState, selected: Boolean, onSelect: () -> Unit, bw: Dp, bh:
     if (!inside0) return
 
     val m = 30.dp
-    val pw = bw * p.size
-    val ph = pw / ar
-    val cx = bw * (1f + p.x) / 2f
-    val cy = bh * (1f + p.y) / 2f
+    val cwF = (1f - p.cl - p.cr).coerceAtLeast(0.1f)
+    val chF = (1f - p.ct - p.cb).coerceAtLeast(0.1f)
+    val fw = bw * p.size
+    val fh = fw / ar
+    val pw = fw * cwF
+    val ph = fh * chF
     val bwPx = with(dens) { bw.toPx() }
     val bhPx = with(dens) { bh.toPx() }
     val dpPx = dens.density
@@ -148,8 +155,8 @@ fun PipPreview(p: PipState, selected: Boolean, onSelect: () -> Unit, bw: Dp, bh:
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, rot ->
                     onSel()
-                    val tx = (bwPx - bwPx * p.size).coerceAtLeast(1f)
-                    val ty = (bhPx - bwPx * p.size / ar).coerceAtLeast(1f)
+                    val tx = (bwPx - bwPx * p.size * cwF).coerceAtLeast(1f)
+                    val ty = (bhPx - bwPx * p.size / ar * chF).coerceAtLeast(1f)
                     p.x = (p.x + pan.x / tx * 2f).coerceIn(-1f, 1f)
                     p.y = (p.y + pan.y / ty * 2f).coerceIn(-1f, 1f)
                     if (zoom != 1f) p.size = (p.size * zoom).coerceIn(0.1f, 1.5f)
@@ -160,6 +167,7 @@ fun PipPreview(p: PipState, selected: Boolean, onSelect: () -> Unit, bw: Dp, bh:
     ) {
         Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = p.rot }) {
             Box(Modifier.fillMaxSize().padding(m).clip(if (p.mask > 0) MaskShape(p.mask) else androidx.compose.foundation.shape.RoundedCornerShape(2.dp)).graphicsLayer { alpha = p.alpha }) {
+                Box(Modifier.requiredSize(fw, fh).offset(-fw * p.cl, -fh * p.ct)) {
                 AndroidView(
                     factory = { c ->
                         val root = FrameLayout(c)
@@ -178,6 +186,7 @@ fun PipPreview(p: PipState, selected: Boolean, onSelect: () -> Unit, bw: Dp, bh:
                     },
                     modifier = Modifier.fillMaxSize()
                 )
+                }
                 if (selected) Box(Modifier.fillMaxSize().border(1.5.dp, Color.White))
             }
             if (selected) {
@@ -188,10 +197,10 @@ fun PipPreview(p: PipState, selected: Boolean, onSelect: () -> Unit, bw: Dp, bh:
                             .pointerInput(sx, sy) {
                                 detectDragGestures { ch, d ->
                                     ch.consume()
-                                    val pwPx = bwPx * p.size
-                                    val phPx = pwPx / ar
+                                    val pwPx = bwPx * p.size * cwF
+                                    val phPx = bwPx * p.size / ar * chF
                                     val delta = (d.x * sx + d.y * sy * pwPx / phPx) / 2f
-                                    p.size = ((pwPx + 2f * delta) / bwPx).coerceIn(0.1f, 1.5f)
+                                    p.size = ((pwPx + 2f * delta) / (bwPx * cwF)).coerceIn(0.1f, 1.5f)
                                 }
                             }
                     )
@@ -206,7 +215,7 @@ fun PipPreview(p: PipState, selected: Boolean, onSelect: () -> Unit, bw: Dp, bh:
                         .pointerInput(Unit) {
                             detectDragGestures { ch, d ->
                                 ch.consume()
-                                val phPx = bwPx * p.size / ar
+                                val phPx = bwPx * p.size / ar * chF
                                 val r = phPx / 2f + 15f * dpPx
                                 p.rot = p.rot + Math.toDegrees(Math.atan2((-d.x).toDouble(), (r + d.y).toDouble())).toFloat()
                             }
@@ -268,6 +277,16 @@ fun PipPanel(pips: SnapshotStateList<PipState>, selIdx: Int, onSel: (Int) -> Uni
         Slider(value = p.size, valueRange = 0.1f..1.5f, onValueChange = { p.size = it })
         Text("Transparency: ${(p.alpha * 100).toInt()}%", fontSize = 12.sp)
         Slider(value = p.alpha, valueRange = 0.1f..1f, onValueChange = { p.alpha = it })
+        Text("✂ Crop this video (cut its sides, then push it to the edge)", fontSize = 12.sp)
+        Text("Left: ${(p.cl * 100).toInt()}%", fontSize = 11.sp)
+        Slider(value = p.cl, valueRange = 0f..0.8f, onValueChange = { p.cl = it.coerceAtMost(0.9f - p.cr) })
+        Text("Right: ${(p.cr * 100).toInt()}%", fontSize = 11.sp)
+        Slider(value = p.cr, valueRange = 0f..0.8f, onValueChange = { p.cr = it.coerceAtMost(0.9f - p.cl) })
+        Text("Top: ${(p.ct * 100).toInt()}%", fontSize = 11.sp)
+        Slider(value = p.ct, valueRange = 0f..0.8f, onValueChange = { p.ct = it.coerceAtMost(0.9f - p.cb) })
+        Text("Bottom: ${(p.cb * 100).toInt()}%", fontSize = 11.sp)
+        Slider(value = p.cb, valueRange = 0f..0.8f, onValueChange = { p.cb = it.coerceAtMost(0.9f - p.ct) })
+        OutlinedButton(onClick = { p.cl = 0f; p.cr = 0f; p.ct = 0f; p.cb = 0f }) { Text("Reset crop", fontSize = 12.sp) }
         Text("Shape (mask) — cuts this video into a shape", fontSize = 12.sp)
         ChipRow(maskNames.take(12), p.mask) { p.mask = it }
         Text("Starts at: ${fmt(p.startMs)}", fontSize = 12.sp)
@@ -289,7 +308,7 @@ fun PipPanel(pips: SnapshotStateList<PipState>, selIdx: Int, onSel: (Int) -> Uni
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick = {
                 val c = PipState(); c.uri = p.uri; c.name = p.name; c.durMs = p.durMs; c.startMs = p.startMs
-                c.size = p.size; c.x = (p.x - 0.2f).coerceIn(-1f, 1f); c.y = (p.y - 0.2f).coerceIn(-1f, 1f); c.rot = p.rot; c.mute = true; c.alpha = p.alpha
+                c.size = p.size; c.x = (p.x - 0.2f).coerceIn(-1f, 1f); c.y = (p.y - 0.2f).coerceIn(-1f, 1f); c.rot = p.rot; c.mute = true; c.alpha = p.alpha; c.cl = p.cl; c.cr = p.cr; c.ct = p.ct; c.cb = p.cb
                 pips.add(c); onSel(pips.size - 1)
             }) { Text("⧉ Copy", fontSize = 12.sp) }
             OutlinedButton(onClick = { pips.removeAt(selIdx); onSel(if (pips.isEmpty()) -1 else minOf(selIdx, pips.lastIndex)) }) { Text("🗑 Delete", fontSize = 12.sp) }
