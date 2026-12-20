@@ -2804,9 +2804,9 @@ fun Editor(speak: (String) -> Unit) {
                     Slider(
                         value = dl.durMs.toFloat().coerceAtMost(maxOf(totalMs, 2000L).toFloat()),
                         valueRange = 1000f..maxOf(totalMs, 2000L).toFloat(),
-                        onValueChange = { dlg = dl.copy(durMs = it.toLong(), toEnd = false) }
+                        onValueChange = { dlg = dl.copy(durMs = it.toLong()) }
                     )
-                    OutlinedButton(onClick = { dlg = dl.copy(durMs = maxOf(totalMs - dl.startMs, 1000L), toEnd = true) }) { Text("⇥ Until end of video") }
+                    OutlinedButton(onClick = { dlg = dl.copy(durMs = maxOf(totalMs - dl.startMs, 1000L)) }) { Text("⇥ Until end of video") }
                 }
             },
             confirmButton = {
@@ -3247,7 +3247,7 @@ fun Editor(speak: (String) -> Unit) {
                                                 val cur = titles.getOrNull(i) ?: return@detectHorizontalDragGestures
                                                 val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
                                                 titles = titles.toMutableList().also {
-                                                    it[i] = cur.copy(durMs = (cur.durMs + dMs).coerceIn(500L, maxOf(totalMs - cur.startMs, 500L)), toEnd = false)
+                                                    it[i] = cur.copy(durMs = (cur.durMs + dMs).coerceIn(500L, maxOf(totalMs - cur.startMs, 500L)))
                                                 }
                                             }
                                         },
