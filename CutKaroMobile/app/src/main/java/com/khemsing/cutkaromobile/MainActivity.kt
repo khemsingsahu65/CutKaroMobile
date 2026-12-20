@@ -2327,6 +2327,14 @@ fun Editor(speak: (String) -> Unit) {
         exporting = true; progress = 0f; status = "Exporting…"
         scope.launch {
             try {
+                if (stage == 0 && pips.isNotEmpty()) {
+                    status = "Preparing video-overlay frames…"
+                    val capMs = clips.sumOf { lenOf(it) }
+                    withContext(Dispatchers.Default) {
+                        PipCache.prepare(ctx, pips.toList(), capMs) { d, t -> status = "Preparing video-overlay frames… ${d * 100 / maxOf(t, 1)}%" }
+                    }
+                    status = "Exporting…"
+                }
                 val imgs = withContext(Dispatchers.Default) {
                     pics.mapNotNull { p -> decodeBitmap(ctx, p.uri, 1280)?.let { Pair(p, maskedBmp(it, p.mask)) } }
                 }

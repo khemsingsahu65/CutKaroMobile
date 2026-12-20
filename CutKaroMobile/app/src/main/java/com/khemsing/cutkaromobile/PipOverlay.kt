@@ -29,7 +29,7 @@ object PipDiag {
  */
 @OptIn(UnstableApi::class)
 class PipOverlay(private val ctx: Context, private val pips: List<PipState>, private val outAspect: Float) : BitmapOverlay() {
-    private class Src(val r: MediaMetadataRetriever, val vw: Int, val vh: Int) {
+    private class Src(val id: Int, val vw: Int, val vh: Int) {
         var lastQ = Long.MIN_VALUE
         var last: Bitmap? = null
     }
@@ -50,32 +50,27 @@ class PipOverlay(private val ctx: Context, private val pips: List<PipState>, pri
     }
 
     private fun src(p: PipState): Src? = srcs.getOrPut(p) {
-        try {
-            val r = MediaMetadataRetriever()
-            r.setDataSource(ctx, p.uri!!)
-            var vw = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
-            var vh = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-            val rot = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-            if (rot == 90 || rot == 270) { val t = vw; vw = vh; vh = t }
-            if (vw <= 0 || vh <= 0) { vw = 16; vh = 9 }
-            Src(r, vw, vh)
-        } catch (e: Throwable) { PipDiag.err = "open: " + e.javaClass.simpleName + ": " + e.message; null }
+        val id = PipCache.ids[p] ?: return@getOrPut null
+        val f = PipCache.file(ctx, id, 0)
+        if (!f.exists()) { PipDiag.err = "no cached frames"; return@getOrPut null }
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(f.path, o)
+        Src(id, o.outWidth.coerceAtLeast(2), o.outHeight.coerceAtLeast(2))
     }
 
+    /** Frames were cut out BEFORE the export started (see PipCache), so no second video decoder runs during export. */
     private fun frameOf(p: PipState, s: Src, relMs: Long, tw: Int): Bitmap? {
-        val q = relMs / 50L   // 20 frames per second is enough for a small window
+        val q = relMs / 50L
         if (q == s.lastQ && s.last != null) return s.last
-        val th = (tw.toLong() * s.vh / s.vw).toInt().coerceAtLeast(2)
-        var b: Bitmap? = try {
-            if (android.os.Build.VERSION.SDK_INT >= 27)
-                s.r.getScaledFrameAtTime(relMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST, tw, th)
-            else s.r.getFrameAtTime(relMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
-        } catch (e: Throwable) { PipDiag.err = "frame1: " + e.javaClass.simpleName + ": " + e.message; null }
-        if (b == null) b = try { s.r.getFrameAtTime(relMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) } catch (e: Throwable) { PipDiag.err = "frame2: " + e.javaClass.simpleName + ": " + e.message; null }
-        if (b == null) b = try { s.r.frameAtTime } catch (e: Throwable) { null }
-        if (b == null) PipDiag.err = PipDiag.err + " | no frame at " + relMs + "ms"
-        if (b != null) { s.lastQ = q; s.last = b }
-        return b ?: s.last
+        var f = PipCache.file(ctx, s.id, q.toInt())
+        if (!f.exists()) {
+            var k = q.toInt() - 1
+            while (k >= 0 && !f.exists() && q - k < 40) { f = PipCache.file(ctx, s.id, k); k-- }
+        }
+        val b = if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.path) else null
+        if (b == null) { PipDiag.err = "frame file missing at " + relMs + "ms"; return s.last }
+        s.lastQ = q; s.last = b
+        return b
     }
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
@@ -182,5 +177,62 @@ class PipDiagOverlay : BitmapOverlay() {
         cv.drawText(txt2.drop(75), 8f, p.textSize * 5.4f, p)
         lastKey = key; lastBmp = bmp
         return bmp
+    }
+}
+
+
+/** Cuts the overlay videos into small JPEG frames BEFORE export (one decoder at a time — phones cannot run two). */
+object PipCache {
+    val ids = HashMap<PipState, Int>()
+    fun file(ctx: Context, id: Int, n: Int) = java.io.File(ctx.cacheDir, "pip/${id}_$n.jpg")
+
+    fun prepare(ctx: Context, pips: List<PipState>, capMs: Long, onProgress: (Int, Int) -> Unit) {
+        val dir = java.io.File(ctx.cacheDir, "pip")
+        dir.deleteRecursively(); dir.mkdirs()
+        ids.clear()
+        var done = 0
+        var total = 0
+        val plans = ArrayList<Triple<PipState, MediaMetadataRetriever, Int>>()
+        for (p in pips) {
+            val u = p.uri ?: continue
+            try {
+                val r = MediaMetadataRetriever()
+                r.setDataSource(ctx, u)
+                val dur = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                var len = if (p.durMs > 0L) p.durMs else dur
+                if (dur > 0L) len = minOf(len, dur)
+                len = minOf(len, maxOf(capMs - p.startMs, 500L)).coerceAtLeast(500L)
+                val n = (len / 50L).toInt().coerceIn(1, 900)
+                plans.add(Triple(p, r, n)); total += n
+            } catch (e: Throwable) { PipDiag.err = "prep open: " + e.javaClass.simpleName + ": " + e.message }
+        }
+        for ((p, r, n) in plans) {
+            val id = System.identityHashCode(p)
+            var vw = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 16
+            var vh = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 9
+            val rot = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            if (rot == 90 || rot == 270) { val t = vw; vw = vh; vh = t }
+            if (vw <= 0 || vh <= 0) { vw = 16; vh = 9 }
+            val tw = (1280 * p.size).toInt().coerceIn(160, 960)
+            val th = (tw.toLong() * vh / vw).toInt().coerceAtLeast(2)
+            for (i in 0 until n) {
+                val us = i * 50_000L
+                var b: Bitmap? = try {
+                    if (android.os.Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST, tw, th)
+                    else r.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)
+                } catch (e: Throwable) { null }
+                if (b == null) b = try { r.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) } catch (e: Throwable) { null }
+                if (b != null) {
+                    try {
+                        java.io.FileOutputStream(file(ctx, id, i)).use { b.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                        ids[p] = id
+                    } catch (e: Throwable) { PipDiag.err = "prep save: " + e.message }
+                    b.recycle()
+                } else PipDiag.err = "prep: no frame at " + (us / 1000) + "ms"
+                done++
+                if (i % 5 == 0) onProgress(done, total)
+            }
+            try { r.release() } catch (e: Throwable) {}
+        }
     }
 }
