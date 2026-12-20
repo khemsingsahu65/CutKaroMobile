@@ -2449,7 +2449,6 @@ fun Editor(speak: (String) -> Unit) {
                     ovs.add(MaskOverlay(mr, maskS.size, maskS.text, maskS.outline, mpr?.c1 ?: 0xFF000000.toInt(), mpr?.c2 ?: 0xFF000000.toInt(), if (bgSel < 0) bgImg else null))
                 }
                 if (stage < 2 && pips.isNotEmpty()) ovs.add(PipOverlay(ctx, pips.toList(), pipOutAspect))
-                if (pips.isNotEmpty()) ovs.add(PipDiagOverlay())
                 if (decoLetter > 0 || decoVig > 0 || decoBorder > 0) ovs.add(DecoOverlay(decoLetter, decoVig, decoBorder))
                 if (titles.isNotEmpty() || imgs.isNotEmpty()) ovs.add(FrameOverlay(titles, imgs))
                 if (tick.on && tick.text.isNotBlank()) ovs.add(TickerOverlay(tick.cfg()))

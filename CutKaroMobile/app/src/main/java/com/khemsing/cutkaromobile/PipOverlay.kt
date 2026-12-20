@@ -213,25 +213,40 @@ object PipCache {
             val rot = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
             if (rot == 90 || rot == 270) { val t = vw; vw = vh; vh = t }
             if (vw <= 0 || vh <= 0) { vw = 16; vh = 9 }
-            val tw = (1280 * p.size).toInt().coerceIn(160, 960)
+            val tw = (1280 * p.size).toInt().coerceIn(160, 720)
             val th = (tw.toLong() * vh / vw).toInt().coerceAtLeast(2)
-            for (i in 0 until n) {
-                val us = i * 50_000L
-                var b: Bitmap? = try {
-                    if (android.os.Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST, tw, th)
-                    else r.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)
-                } catch (e: Throwable) { null }
-                if (b == null) b = try { r.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) } catch (e: Throwable) { null }
-                if (b != null) {
-                    try {
-                        java.io.FileOutputStream(file(ctx, id, i)).use { b.compress(Bitmap.CompressFormat.JPEG, 88, it) }
-                        ids[p] = id
-                    } catch (e: Throwable) { PipDiag.err = "prep save: " + e.message }
-                    b.recycle()
-                } else PipDiag.err = "prep: no frame at " + (us / 1000) + "ms"
-                done++
-                if (i % 5 == 0) onProgress(done, total)
+            val stride = ((n + 89) / 90).coerceIn(2, 5)   // about 90 frames per overlay: fast, still smooth enough
+            val idx = (0 until n step stride).toList()
+            val lock = Any()
+            val workers = 3
+            val ths = (0 until workers).map { wk ->
+                Thread {
+                    val rr = if (wk == 0) r else try { MediaMetadataRetriever().also { it.setDataSource(ctx, p.uri!!) } } catch (e: Throwable) { null }
+                    if (rr != null) {
+                        var q = wk
+                        while (q < idx.size) {
+                            val i = idx[q]
+                            val us = i * 50_000L
+                            var b: Bitmap? = try {
+                                if (android.os.Build.VERSION.SDK_INT >= 27) rr.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST, tw, th)
+                                else rr.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)
+                            } catch (e: Throwable) { null }
+                            if (b == null) b = try { rr.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) } catch (e: Throwable) { null }
+                            if (b != null) {
+                                try {
+                                    java.io.FileOutputStream(file(ctx, id, i)).use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+                                    synchronized(lock) { ids[p] = id }
+                                } catch (e: Throwable) { PipDiag.err = "prep save: " + e.message }
+                                b.recycle()
+                            } else PipDiag.err = "prep: no frame at " + (us / 1000) + "ms"
+                            synchronized(lock) { done += stride; onProgress(minOf(done, total), total) }
+                            q += workers
+                        }
+                        if (wk != 0) try { rr.release() } catch (e: Throwable) {}
+                    }
+                }.also { it.start() }
             }
+            ths.forEach { it.join() }
             try { r.release() } catch (e: Throwable) {}
         }
     }
