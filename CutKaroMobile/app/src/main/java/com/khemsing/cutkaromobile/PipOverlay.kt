@@ -17,6 +17,7 @@ import androidx.media3.effect.BitmapOverlay
 object PipDiag {
     @Volatile var drawn = 0
     @Volatile var calls = 0
+    @Volatile var stage = 0
     @Volatile var active = 0
     @Volatile var err = ""
 }
@@ -162,8 +163,9 @@ class PipDiagOverlay : BitmapOverlay() {
         w = videoSize.width.coerceAtLeast(2); h = videoSize.height.coerceAtLeast(2); lastKey = ""; lastBmp = null
     }
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
-        val txt = "PIP calls=${PipDiag.calls} active=${PipDiag.active} drawn=${PipDiag.drawn} ${PipDiag.err.take(70)}"
-        val key = (PipDiag.calls / 15).toString() + PipDiag.err.length + PipDiag.drawn.coerceAtMost(1)
+        val txt = "PIP stage=${PipDiag.stage} calls=${PipDiag.calls} active=${PipDiag.active} drawn=${PipDiag.drawn}"
+        val txt2 = PipDiag.err.take(150)
+        val key = (PipDiag.calls / 15).toString() + PipDiag.err.length + PipDiag.drawn.coerceAtMost(1) + PipDiag.stage
         val old = lastBmp
         if (old != null && key == lastKey) return old
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -171,9 +173,13 @@ class PipDiagOverlay : BitmapOverlay() {
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.textSize = h / 28f
         p.color = 0xFF000000.toInt()
-        cv.drawRect(0f, 0f, w.toFloat(), p.textSize * 1.6f, p)
+        cv.drawRect(0f, 0f, w.toFloat(), p.textSize * 3.4f, p)
         p.color = 0xFFFFEB3B.toInt()
         cv.drawText(txt, 8f, p.textSize * 1.15f, p)
+        p.textSize = h / 42f
+        p.color = 0xFFFF8A80.toInt()
+        cv.drawText(txt2.take(75), 8f, p.textSize * 4.2f, p)
+        cv.drawText(txt2.drop(75), 8f, p.textSize * 5.4f, p)
         lastKey = key; lastBmp = bmp
         return bmp
     }

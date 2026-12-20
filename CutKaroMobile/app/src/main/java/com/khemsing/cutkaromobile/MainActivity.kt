@@ -2365,7 +2365,7 @@ fun Editor(speak: (String) -> Unit) {
                 }
                 val seq = EditedMediaItemSequence.Builder().apply { items.forEach { addItem(it) } }.build()
                 val seqs = mutableListOf(seq)
-                PipDiag.drawn = 0; PipDiag.calls = 0; PipDiag.active = 0; PipDiag.err = ""
+                PipDiag.stage = stage; if (stage == 0) { PipDiag.drawn = 0; PipDiag.calls = 0; PipDiag.active = 0; PipDiag.err = "" }
                 val pipOutAspect = when (fmtSel) { 1 -> 16f / 9f; 2 -> 9f / 16f; 3 -> 1f; else -> srcAspect }
                 // NEW PiP: drawn as an overlay (PipOverlay) — no compositor, no gaps. Only its sound (if on) is a separate audio sequence.
                 if (stage < 2) pips.forEach { pv ->
@@ -2466,6 +2466,7 @@ fun Editor(speak: (String) -> Unit) {
                         speak("Khemsing Sahu ji, your video has been exported")
                     }
                     override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                        PipDiag.err = PipDiag.err + " E$stage:" + exportException.errorCodeName + " " + (exportException.cause?.toString() ?: exportException.message ?: "").take(140)
                         pipReport = pipReport + "\nERROR stage $stage: ${exportException.errorCodeName} | PiP calls=${PipDiag.calls} active=${PipDiag.active} drawn=${PipDiag.drawn} ${PipDiag.err.take(120)} | " + (exportException.cause?.toString() ?: "").take(160)
                         if (stage == 0) errHolder[0] = "Progress at failure: ${(progress * 100).toInt()}%\nCode: ${exportException.errorCodeName}\nCauses:\n" + causeChain(exportException) + "\n" + android.util.Log.getStackTraceString(exportException).take(1500)
                         exporting = false
