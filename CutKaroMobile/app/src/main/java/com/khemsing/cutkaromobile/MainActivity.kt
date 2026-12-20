@@ -136,10 +136,10 @@ fun natCompare(a: String, b: String): Int {
     return (a.length - i) - (b.length - j)
 }
 
-data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false, val speed: Float = 1f, val vol: Float = 1f, val zoom: Float = 1f, val rot: Int = 0, val flip: Boolean = false, val mask: Int = 0)
+data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false, val speed: Float = 1f, val vol: Float = 1f, val zoom: Float = 1f, val rot: Int = 0, val flip: Boolean = false, val mask: Int = 0, val toEnd: Boolean = false)
 data class Title(val text: String, val startMs: Long, val durMs: Long, val style: Int, val px: Float = -2f, val py: Float = -2f)
 /** वीडियो के ऊपर लगने वाली फोटो / लोगो। x, y: -1..1 (बीच = 0), size: चौड़ाई का हिस्सा */
-data class Pic(val uri: Uri, val name: String, val startMs: Long, val durMs: Long, val x: Float, val y: Float, val size: Float, val rot: Float = 0f, val flip: Boolean = false, val alpha: Float = 1f, val anim: Int = 0, val mask: Int = 0)
+data class Pic(val uri: Uri, val name: String, val startMs: Long, val durMs: Long, val x: Float, val y: Float, val size: Float, val rot: Float = 0f, val flip: Boolean = false, val alpha: Float = 1f, val anim: Int = 0, val mask: Int = 0, val toEnd: Boolean = false)
 data class Snap(val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>)
 
 /** pos: 0 नीचे-बीच, 1 ऊपर-बीच, 2 नीचे-बायाँ (लोअर थर्ड), 3 बीच */
@@ -1605,10 +1605,10 @@ class Saved(
     val vol: Float, val fmt: Int, val look: Int
 )
 
-fun saveState(
-    ctx: Context, clips: List<Clip>, titles: List<Title>, pics: List<Pic>,
+fun stateJson(
+    clips: List<Clip>, titles: List<Title>, pics: List<Pic>,
     music: Uri?, musicName: String, vol: Float, fmt: Int, look: Int
-) {
+): String {
     try {
         val o = JSONObject()
         val ca = JSONArray()
@@ -1623,20 +1623,36 @@ fun saveState(
         val pa = JSONArray()
         pics.forEach {
             pa.put(JSONObject().put("u", it.uri.toString()).put("n", it.name).put("s", it.startMs).put("d", it.durMs)
-                .put("x", it.x.toDouble()).put("y", it.y.toDouble()).put("z", it.size.toDouble()))
+                .put("x", it.x.toDouble()).put("y", it.y.toDouble()).put("z", it.size.toDouble()).put("te", it.toEnd))
         }
         o.put("clips", ca).put("titles", ta).put("pics", pa).put("music", music?.toString() ?: "")
             .put("musicName", musicName).put("vol", vol.toDouble()).put("fmt", fmt).put("look", look)
-        ctx.getSharedPreferences("cutkaro", Context.MODE_PRIVATE).edit().putString("auto", o.toString()).apply()
-    } catch (e: Exception) { }
+        return o.toString()
+    } catch (e: Exception) { return "" }
 }
+
+fun saveState(
+    ctx: Context, clips: List<Clip>, titles: List<Title>, pics: List<Pic>,
+    music: Uri?, musicName: String, vol: Float, fmt: Int, look: Int
+) {
+    val j = stateJson(clips, titles, pics, music, musicName, vol, fmt, look)
+    if (j.isNotEmpty()) ctx.getSharedPreferences("cutkaro", Context.MODE_PRIVATE).edit().putString("auto", j).apply()
+}
+
+fun projDir(ctx: Context): File = File(ctx.filesDir, "projects").also { it.mkdirs() }
+fun projFile(ctx: Context, name: String): File =
+    File(projDir(ctx), name.trim().replace(Regex("[^\\p{L}\\p{N} _-]"), "_").take(40).ifBlank { "Project" } + ".json")
+fun listProjects(ctx: Context): List<File> =
+    (projDir(ctx).listFiles { f -> f.name.endsWith(".json") } ?: arrayOf()).sortedByDescending { it.lastModified() }
 
 fun canOpen(ctx: Context, u: Uri): Boolean = try {
     ctx.contentResolver.openInputStream(u)?.close(); true
 } catch (e: Exception) { false }
 
-fun loadState(ctx: Context): Saved? = try {
-    val txt = ctx.getSharedPreferences("cutkaro", Context.MODE_PRIVATE).getString("auto", null)
+fun loadState(ctx: Context): Saved? =
+    parseState(ctx, ctx.getSharedPreferences("cutkaro", Context.MODE_PRIVATE).getString("auto", null))
+
+fun parseState(ctx: Context, txt: String?): Saved? = try {
     if (txt == null) null else {
         val o = JSONObject(txt)
         val ca = o.getJSONArray("clips")
@@ -1660,7 +1676,7 @@ fun loadState(ctx: Context): Saved? = try {
             val u = Uri.parse(p.getString("u"))
             if (canOpen(ctx, u)) pics.add(
                 Pic(u, p.getString("n"), p.getLong("s"), p.getLong("d"),
-                    p.getDouble("x").toFloat(), p.getDouble("y").toFloat(), p.getDouble("z").toFloat())
+                    p.getDouble("x").toFloat(), p.getDouble("y").toFloat(), p.getDouble("z").toFloat(), toEnd = p.optBoolean("te", false))
             )
         }
         val ms = o.optString("music", "")
@@ -1920,6 +1936,7 @@ fun Editor(speak: (String) -> Unit) {
     val posMs = (scroll.value / pxPerMs).toLong()
     val posNow by rememberUpdatedState(posMs)
     val totalMs = clips.sumOf { lenOf(it) }
+    LaunchedEffect(totalMs) { if (pics.any { it.toEnd }) pics = pics.map { if (it.toEnd) it.copy(durMs = maxOf(totalMs - it.startMs, 1000L)) else it } }
     val derivedSel = if (clips.isEmpty()) -1 else idxAt(posMs)
     val sel = (lockedSel ?: derivedSel).let { if (it in clips.indices) it else -1 }
 
@@ -1981,7 +1998,7 @@ fun Editor(speak: (String) -> Unit) {
     val wmPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) {
             keepAccess(ctx, u)
-            pics = pics + Pic(u, nameOf(ctx, u), 0L, maxOf(totalMs, 1000L), 0.82f, -0.82f, 0.14f)
+            pics = pics + Pic(u, nameOf(ctx, u), 0L, maxOf(totalMs, 1000L), 0.82f, -0.82f, 0.14f, toEnd = true)
             picSel = pics.size - 1; layer = "pic"
         }
     }
@@ -2264,6 +2281,79 @@ fun Editor(speak: (String) -> Unit) {
             }
             modelTick++
             autoBusy = false
+        }
+    }
+    var projDlg by remember { mutableStateOf(false) }
+    var projName by remember { mutableStateOf("") }
+    var projTick by remember { mutableIntStateOf(0) }
+    fun curJson() = stateJson(clips, titles, pics, music, musicName, musicVol, fmtSel, lookSel)
+    fun applySaved(sv: Saved?) {
+        try { trHolder[0]?.cancel() } catch (_: Throwable) {}
+        clips = sv?.clips ?: listOf()
+        titles = sv?.titles ?: listOf()
+        pics = sv?.pics ?: listOf()
+        picSel = if (pics.isNotEmpty()) 0 else -1
+        music = sv?.music
+        musicName = sv?.musicName ?: ""
+        musicVol = sv?.vol ?: 0.5f
+        fmtSel = sv?.fmt ?: 0
+        lookSel = (sv?.look ?: 0).coerceIn(0, looks13.lastIndex)
+        pips.clear()
+        voice = null
+        lockedSel = null
+        transSel = 0
+        panel = ""; cat = ""; layer = "clip"
+        scope.launch { scroll.scrollTo(0) }
+    }
+    fun saveCurrentAs(name: String): String {
+        val f = projFile(ctx, name)
+        f.writeText(curJson())
+        return f.nameWithoutExtension
+    }
+    fun newProject() {
+        if (clips.isNotEmpty() || titles.isNotEmpty() || pics.isNotEmpty()) {
+            val nm = if (projName.isNotBlank()) projName else "Project " + java.text.SimpleDateFormat("dd-MMM HH:mm", Locale.US).format(java.util.Date())
+            saveCurrentAs(nm)
+        }
+        applySaved(null)
+        projName = ""
+        projTick++
+        projDlg = false
+        status = "🆕 New empty project. The old one is saved in 📁 Projects"
+    }
+    var volBusy by remember { mutableStateOf(false) }
+    fun autoVolumeNow() {
+        if (volBusy) return
+        if (clips.size < 2) { status = "Add at least 2 clips first"; return }
+        val snap = clips
+        volBusy = true
+        status = "🔊 Measuring loudness of ${snap.size} clips…"
+        scope.launch {
+            try {
+                val rms = withContext(Dispatchers.Default) {
+                    snap.map { c ->
+                        try {
+                            val p = decodePcm(ctx, c.uri, c.startMs, minOf(c.endMs, c.startMs + 20000L))
+                            if (p == null || p.data.isEmpty()) -1.0 else {
+                                var sum = 0.0; var n = 0L
+                                for (v in p.data) { val a = Math.abs(v.toInt()); if (a > 300) { sum += a.toDouble() * a; n++ } }
+                                if (n < 2000) -1.0 else Math.sqrt(sum / n)
+                            }
+                        } catch (e: Throwable) { -1.0 }
+                    }
+                }
+                val valid = rms.filter { it > 0 }.sorted()
+                if (valid.isEmpty()) status = "Could not measure the sound (clips have no audio?)"
+                else {
+                    val target = valid[valid.size / 4]
+                    clips = clips.mapIndexed { i, c ->
+                        val r = rms.getOrNull(i) ?: -1.0
+                        if (r > 0 && i < snap.size && c.uri == snap[i].uri) c.copy(vol = (target / r).toFloat().coerceIn(0.1f, 1f)) else c
+                    }
+                    status = "✅ Volume balanced on ${valid.size} clips (louder clips were lowered). Fine-tune any clip in 🎚 Clip"
+                }
+            } catch (e: Throwable) { status = "Could not balance volume: ${e.message}" }
+            volBusy = false
         }
     }
     fun autoCaptionNow() {
@@ -2611,6 +2701,51 @@ fun Editor(speak: (String) -> Unit) {
             dismissButton = { TextButton(onClick = { autoDlg = false }) { Text("Cancel") } }
         )
     }
+    if (projDlg) {
+        AlertDialog(
+            onDismissRequest = { projDlg = false },
+            title = { Text("📁 Projects") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Your work is saved automatically. Here you can start a NEW project, or save/open different projects.", fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(value = projName, onValueChange = { projName = it },
+                        label = { Text("Project name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { newProject() }) { Text("➕ New project") }
+                        OutlinedButton(onClick = {
+                            val n = saveCurrentAs(if (projName.isBlank()) "Project " + java.text.SimpleDateFormat("dd-MMM HH:mm", Locale.US).format(java.util.Date()) else projName)
+                            projTick++; status = "💾 Saved as \"$n\""
+                        }) { Text("💾 Save") }
+                    }
+                    Text("➕ New project first saves the current one (with the name above, or the date), then gives you an empty editor.", fontSize = 11.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Saved projects", style = MaterialTheme.typography.titleSmall)
+                    val files = remember(projTick, projDlg) { listProjects(ctx) }
+                    if (files.isEmpty()) Text("No saved projects yet.", fontSize = 12.sp)
+                    files.forEach { f ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(f.nameWithoutExtension, Modifier.weight(1f), fontSize = 13.sp)
+                            TextButton(onClick = {
+                                if (clips.isNotEmpty() || titles.isNotEmpty() || pics.isNotEmpty()) {
+                                    val cur = curJson()
+                                    if (cur.isNotEmpty()) File(projDir(ctx), "Previous work.json").writeText(cur)
+                                }
+                                val sv = parseState(ctx, f.readText())
+                                if (sv == null) status = "Could not open this project"
+                                else { applySaved(sv); status = "📂 Opened \"${f.nameWithoutExtension}\" (previous work kept as \"Previous work\")"; projName = f.nameWithoutExtension }
+                                projTick++; projDlg = false
+                            }) { Text("Open") }
+                            TextButton(onClick = { f.delete(); projTick++ }) { Text("🗑") }
+                        }
+                    }
+                    Text("Note: if a video was deleted from the phone, it is skipped when opening. Video overlays (PiP) are not saved in projects yet.", fontSize = 11.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { projDlg = false }) { Text("Close") } }
+        )
+    }
     if (subDlg) {
         AlertDialog(
             onDismissRequest = { subDlg = false },
@@ -2669,9 +2804,9 @@ fun Editor(speak: (String) -> Unit) {
                     Slider(
                         value = dl.durMs.toFloat().coerceAtMost(maxOf(totalMs, 2000L).toFloat()),
                         valueRange = 1000f..maxOf(totalMs, 2000L).toFloat(),
-                        onValueChange = { dlg = dl.copy(durMs = it.toLong()) }
+                        onValueChange = { dlg = dl.copy(durMs = it.toLong(), toEnd = false) }
                     )
-                    OutlinedButton(onClick = { dlg = dl.copy(durMs = maxOf(totalMs - dl.startMs, 1000L)) }) { Text("⇥ Until end of video") }
+                    OutlinedButton(onClick = { dlg = dl.copy(durMs = maxOf(totalMs - dl.startMs, 1000L), toEnd = true) }) { Text("⇥ Until end of video") }
                 }
             },
             confirmButton = {
@@ -2948,7 +3083,7 @@ fun Editor(speak: (String) -> Unit) {
                                                 val cur = pics.getOrNull(i) ?: return@detectHorizontalDragGestures
                                                 val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
                                                 pics = pics.toMutableList().also {
-                                                    it[i] = cur.copy(durMs = (cur.durMs + dMs).coerceIn(500L, maxOf(totalMs - cur.startMs, 500L)))
+                                                    it[i] = cur.copy(durMs = (cur.durMs + dMs).coerceIn(500L, maxOf(totalMs - cur.startMs, 500L)), toEnd = false)
                                                 }
                                             }
                                         },
@@ -3112,7 +3247,7 @@ fun Editor(speak: (String) -> Unit) {
                                                 val cur = titles.getOrNull(i) ?: return@detectHorizontalDragGestures
                                                 val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
                                                 titles = titles.toMutableList().also {
-                                                    it[i] = cur.copy(durMs = (cur.durMs + dMs).coerceIn(500L, maxOf(totalMs - cur.startMs, 500L)))
+                                                    it[i] = cur.copy(durMs = (cur.durMs + dMs).coerceIn(500L, maxOf(totalMs - cur.startMs, 500L)), toEnd = false)
                                                 }
                                             }
                                         },
@@ -3427,24 +3562,24 @@ fun Editor(speak: (String) -> Unit) {
                             Slider(
                                 value = p.durMs.toFloat().coerceAtMost(maxOf(totalMs, 2000L).toFloat()),
                                 valueRange = 1000f..maxOf(totalMs, 2000L).toFloat(),
-                                onValueChange = { upd(p.copy(durMs = it.toLong())) }
+                                onValueChange = { upd(p.copy(durMs = it.toLong(), toEnd = false)) }
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { upd(p.copy(durMs = maxOf(totalMs - p.startMs, 1000L))) }) { Text("⇥ Until end of video", fontSize = 12.sp) }
-                                OutlinedButton(onClick = { upd(p.copy(startMs = 0L, durMs = maxOf(totalMs, 1000L))) }) { Text("↔ Whole video", fontSize = 12.sp) }
+                                Button(onClick = { upd(p.copy(durMs = maxOf(totalMs - p.startMs, 1000L), toEnd = true)) }) { Text("⇥ Until end of video", fontSize = 12.sp) }
+                                OutlinedButton(onClick = { upd(p.copy(startMs = 0L, durMs = maxOf(totalMs, 1000L), toEnd = true)) }) { Text("↔ Whole video", fontSize = 12.sp) }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                                OutlinedButton(onClick = { upd(p.copy(durMs = 10_000L)) }) { Text("⏱ 10 sec", fontSize = 12.sp) }
-                                OutlinedButton(onClick = { upd(p.copy(durMs = 30_000L)) }) { Text("⏱ 30 sec", fontSize = 12.sp) }
-                                OutlinedButton(onClick = { upd(p.copy(durMs = 60_000L)) }) { Text("⏱ 1 min", fontSize = 12.sp) }
-                                OutlinedButton(onClick = { upd(p.copy(durMs = 120_000L)) }) { Text("⏱ 2 min", fontSize = 12.sp) }
+                                OutlinedButton(onClick = { upd(p.copy(durMs = 10_000L, toEnd = false)) }) { Text("⏱ 10 sec", fontSize = 12.sp) }
+                                OutlinedButton(onClick = { upd(p.copy(durMs = 30_000L, toEnd = false)) }) { Text("⏱ 30 sec", fontSize = 12.sp) }
+                                OutlinedButton(onClick = { upd(p.copy(durMs = 60_000L, toEnd = false)) }) { Text("⏱ 1 min", fontSize = 12.sp) }
+                                OutlinedButton(onClick = { upd(p.copy(durMs = 120_000L, toEnd = false)) }) { Text("⏱ 2 min", fontSize = 12.sp) }
                             }
                             OutlinedButton(onClick = {
-                                pics = pics.map { q -> q.copy(durMs = maxOf(totalMs - q.startMs, 1000L)) }
+                                pics = pics.map { q -> q.copy(durMs = maxOf(totalMs - q.startMs, 1000L), toEnd = true) }
                                 status = "All ${pics.size} photos/logos now stay until the end of the video"
                             }) { Text("⇥ ALL photos/logos → until end", fontSize = 12.sp) }
                             OutlinedButton(onClick = {
-                                pics = pics.map { q -> q.copy(startMs = 0L, durMs = maxOf(totalMs, 1000L)) }
+                                pics = pics.map { q -> q.copy(startMs = 0L, durMs = maxOf(totalMs, 1000L), toEnd = true) }
                                 status = "All ${pics.size} photos/logos now cover the whole video"
                             }) { Text("↔ ALL photos/logos → whole video", fontSize = 12.sp) }
                             Text("You can also drag the ⋮ handle at the right end of the orange bar in the timeline to make it longer or shorter.", fontSize = 11.sp)
@@ -3519,6 +3654,9 @@ fun Editor(speak: (String) -> Unit) {
                     "clipfx" -> Part {
                         val c = clips.getOrNull(sel)
                         Text("🎚 Clip: volume, zoom, rotate", style = MaterialTheme.typography.titleSmall)
+                        Button(onClick = { autoVolumeNow() }, enabled = !volBusy) { Text(if (volBusy) "⏳ Measuring…" else "🔊 Auto volume: make ALL clips equally loud") }
+                        Text("Loud clips are lowered to match the quieter ones. Works on all clips at once.", fontSize = 11.sp)
+                        Spacer(Modifier.height(6.dp))
                         if (c == null) Text("First tap a video clip in the timeline to select it.", fontSize = 12.sp)
                         else {
                             Text("Selected: ${sel + 1}. ${c.name}", fontSize = 12.sp)
@@ -4250,6 +4388,7 @@ fun Editor(speak: (String) -> Unit) {
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             fun ct(k: String) { cat = if (cat == k) "" else k; panel = "" }
+            ToolBtn("📁", "Project", false) { projDlg = true }
             ToolBtn("✂", "Edit", cat == "edit") { ct("edit") }
             ToolBtn("🖼", "Overlay", cat == "ovl") { ct("ovl") }
             ToolBtn("🅣", "Text", cat == "text") { ct("text") }
