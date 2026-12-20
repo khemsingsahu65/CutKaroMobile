@@ -96,6 +96,8 @@ import androidx.media3.transformer.Composition
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.google.common.collect.ImmutableList
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -2330,16 +2332,24 @@ fun Editor(speak: (String) -> Unit) {
         status = "🔊 Measuring loudness of ${snap.size} clips…"
         scope.launch {
             try {
+                val done = java.util.concurrent.atomic.AtomicInteger(0)
                 val rms = withContext(Dispatchers.Default) {
-                    snap.map { c ->
-                        try {
-                            val p = decodePcm(ctx, c.uri, c.startMs, minOf(c.endMs, c.startMs + 20000L))
-                            if (p == null || p.data.isEmpty()) -1.0 else {
-                                var sum = 0.0; var n = 0L
-                                for (v in p.data) { val a = Math.abs(v.toInt()); if (a > 300) { sum += a.toDouble() * a; n++ } }
-                                if (n < 2000) -1.0 else Math.sqrt(sum / n)
+                    snap.chunked(3).flatMap { grp ->
+                        grp.map { c ->
+                            async {
+                                val r = try {
+                                    val st = minOf(c.startMs + 1000L, maxOf(c.endMs - 3000L, c.startMs))
+                                    val p = decodePcm(ctx, c.uri, st, minOf(c.endMs, st + 6000L))
+                                    if (p == null || p.data.isEmpty()) -1.0 else {
+                                        var sum = 0.0; var n = 0L
+                                        for (v in p.data) { val a = Math.abs(v.toInt()); if (a > 300) { sum += a.toDouble() * a; n++ } }
+                                        if (n < 1000) -1.0 else Math.sqrt(sum / n)
+                                    }
+                                } catch (e: Throwable) { -1.0 }
+                                status = "🔊 Measuring loudness… ${done.incrementAndGet()} / ${snap.size}"
+                                r
                             }
-                        } catch (e: Throwable) { -1.0 }
+                        }.awaitAll()
                     }
                 }
                 val valid = rms.filter { it > 0 }.sorted()
