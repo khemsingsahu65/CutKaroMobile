@@ -186,6 +186,109 @@ object PipCache {
     val ids = HashMap<PipState, Int>()
     fun file(ctx: Context, id: Int, n: Int) = java.io.File(ctx.cacheDir, "pip/${id}_$n.jpg")
 
+    /** Decodes the overlay video one time, in order, and saves a small JPEG every 50 ms. Returns true when frames were written. */
+    private fun fastExtract(ctx: Context, p: PipState, id: Int, n: Int, tw: Int, th: Int, rot: Int, onFrames: (Int) -> Unit): Boolean {
+        val ex = android.media.MediaExtractor()
+        var codec: android.media.MediaCodec? = null
+        try {
+            ex.setDataSource(ctx, p.uri!!, null)
+            var tr = -1
+            for (i in 0 until ex.trackCount) {
+                val mime = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME) ?: ""
+                if (mime.startsWith("video/")) { tr = i; break }
+            }
+            if (tr < 0) return false
+            ex.selectTrack(tr)
+            val fmt = ex.getTrackFormat(tr)
+            fmt.setInteger(android.media.MediaFormat.KEY_COLOR_FORMAT, android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+            val mime = fmt.getString(android.media.MediaFormat.KEY_MIME)!!
+            val c = android.media.MediaCodec.createDecoderByType(mime)
+            codec = c
+            c.configure(fmt, null, null, 0)
+            c.start()
+            val info = android.media.MediaCodec.BufferInfo()
+            var inDone = false
+            var outDone = false
+            var next = 0
+            var written = 0
+            val ints = IntArray(tw * th)
+            val deadline = System.currentTimeMillis() + 120_000L
+            while (!outDone && next < n) {
+                if (System.currentTimeMillis() > deadline) return written > 0 && next >= n - 2
+                if (!inDone) {
+                    val ib = c.dequeueInputBuffer(5_000)
+                    if (ib >= 0) {
+                        val buf = c.getInputBuffer(ib)!!
+                        val sz = ex.readSampleData(buf, 0)
+                        if (sz < 0) { c.queueInputBuffer(ib, 0, 0, 0, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM); inDone = true }
+                        else { c.queueInputBuffer(ib, 0, sz, ex.sampleTime, 0); ex.advance() }
+                    }
+                }
+                val ob = c.dequeueOutputBuffer(info, 5_000)
+                if (ob >= 0) {
+                    val pts = info.presentationTimeUs
+                    if (info.size > 0 && pts >= next * 50_000L - 25_000L) {
+                        val img = c.getOutputImage(ob)
+                        if (img != null) {
+                            yuvToInts(img, ints, tw, th, rot)
+                            img.close()
+                            val bmp = Bitmap.createBitmap(ints, tw, th, Bitmap.Config.ARGB_8888)
+                            // same picture may cover several 50 ms slots (video is often 24-30 fps)
+                            while (next < n && next * 50_000L <= pts + 25_000L) {
+                                java.io.FileOutputStream(file(ctx, id, next)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+                                next++; written++
+                            }
+                            bmp.recycle()
+                            onFrames(next)
+                        }
+                    }
+                    c.releaseOutputBuffer(ob, false)
+                    if ((info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outDone = true
+                }
+            }
+            // video shorter than requested: repeat the last frame
+            if (written > 0) {
+                var k = next
+                while (k < n) { try { java.io.File(file(ctx, id, k - 1).path).copyTo(file(ctx, id, k), true) } catch (e: Throwable) {}; k++ }
+            }
+            return written > 0
+        } finally {
+            try { codec?.stop() } catch (e: Throwable) {}
+            try { codec?.release() } catch (e: Throwable) {}
+            try { ex.release() } catch (e: Throwable) {}
+        }
+    }
+
+    /** YUV (any layout) -> ARGB ints at the small output size, with the video's rotation applied */
+    private fun yuvToInts(img: android.media.Image, out: IntArray, ow: Int, oh: Int, rot: Int) {
+        val pl = img.planes
+        val yb = pl[0].buffer; val ub = pl[1].buffer; val vb = pl[2].buffer
+        val ys = pl[0].rowStride; val us = pl[1].rowStride; val vs = pl[2].rowStride
+        val yp = pl[0].pixelStride; val up = pl[1].pixelStride; val vp = pl[2].pixelStride
+        val cr = img.cropRect
+        val W = cr.width(); val H = cr.height()
+        for (oy in 0 until oh) {
+            for (ox in 0 until ow) {
+                var sx: Int; var sy: Int
+                when (rot) {
+                    90 -> { sx = oy * W / oh; sy = H - 1 - ox * H / ow }
+                    180 -> { sx = W - 1 - ox * W / ow; sy = H - 1 - oy * H / oh }
+                    270 -> { sx = W - 1 - oy * W / oh; sy = ox * H / ow }
+                    else -> { sx = ox * W / ow; sy = oy * H / oh }
+                }
+                sx = (sx + cr.left).coerceIn(0, cr.right - 1); sy = (sy + cr.top).coerceIn(0, cr.bottom - 1)
+                val y = (yb.get(sy * ys + sx * yp).toInt() and 0xFF) - 16
+                val u = (ub.get((sy / 2) * us + (sx / 2) * up).toInt() and 0xFF) - 128
+                val v = (vb.get((sy / 2) * vs + (sx / 2) * vp).toInt() and 0xFF) - 128
+                val yy = 1192 * y
+                val r = ((yy + 1634 * v) shr 10).coerceIn(0, 255)
+                val g = ((yy - 833 * v - 400 * u) shr 10).coerceIn(0, 255)
+                val b = ((yy + 2066 * u) shr 10).coerceIn(0, 255)
+                out[oy * ow + ox] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+    }
+
     fun prepare(ctx: Context, pips: List<PipState>, capMs: Long, onProgress: (Int, Int) -> Unit) {
         val dir = java.io.File(ctx.cacheDir, "pip")
         dir.deleteRecursively(); dir.mkdirs()
@@ -215,6 +318,15 @@ object PipCache {
             if (vw <= 0 || vh <= 0) { vw = 16; vh = 9 }
             val tw = (1280 * p.size).toInt().coerceIn(160, 720)
             val th = (tw.toLong() * vh / vw).toInt().coerceAtLeast(2)
+            // FAST path: read the video ONCE from start to end with MediaCodec (no seeking). Falls back to the slow way if anything fails.
+            val fastOk = try { fastExtract(ctx, p, id, n, tw, th, rot) { d -> onProgress(done + d, total) } } catch (e: Throwable) { PipDiag.err = "fast: " + e.javaClass.simpleName + ": " + e.message; false }
+            if (fastOk) {
+                done += n
+                onProgress(minOf(done, total), total)
+                try { r.release() } catch (e: Throwable) {}
+                ids[p] = id
+                continue
+            }
             val stride = ((n + 89) / 90).coerceIn(2, 5)   // about 90 frames per overlay: fast, still smooth enough
             val idx = (0 until n step stride).toList()
             val lock = Any()
