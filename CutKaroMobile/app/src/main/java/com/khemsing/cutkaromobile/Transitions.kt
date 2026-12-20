@@ -121,6 +121,74 @@ class TransOverlay(private val bounds: List<Long>, private val half: Long, priva
         OverlaySettings.Builder().setAlphaScale(transAlpha(presentationTimeUs / 1000, bounds, half).coerceIn(0f, 1f)).build()
 }
 
+
+/** Mix modes: 0 = one same effect for every join (the chip you pick), 1 = cycle through all effects, 2 = random (Shuffle changes it) */
+val transMixNames = listOf("Same for all", "🔁 Different each (in order)", "🎲 Random each")
+
+/** One effect number (1..9) for every join between clips. Same list is used by the preview and the export. */
+fun mixKinds(joins: Int, mode: Int, seed: Int): List<Int> {
+    if (joins <= 0) return emptyList()
+    if (mode == 1) return List(joins) { (it % 9) + 1 }
+    val rnd = java.util.Random(seed.toLong() * 7919L + joins)
+    val out = ArrayList<Int>()
+    var last = 0
+    for (i in 0 until joins) {
+        var k = rnd.nextInt(9) + 1
+        if (k == last) k = (k % 9) + 1
+        out.add(k); last = k
+    }
+    return out
+}
+
+/** At time ms: which effect is showing and how much (0..1), or null when no join is near */
+fun transAt(ms: Long, bounds: List<Long>, kinds: List<Int>): Pair<Int, Float>? {
+    var best: Pair<Int, Float>? = null
+    for (i in bounds.indices) {
+        val k = kinds.getOrElse(i) { 0 }
+        if (k <= 0) continue
+        val half = transHalfMs[k]
+        val d = kotlin.math.abs(ms - bounds[i])
+        if (d < half) {
+            val c = 1f - d.toFloat() / half
+            val b = best
+            if (b == null || c > b.second) best = Pair(k, c)
+        }
+    }
+    return best
+}
+
+/** Export version that supports a different effect at every join */
+@androidx.annotation.OptIn(UnstableApi::class)
+class TransMixOverlay(private val bounds: List<Long>, private val kinds: List<Int>) : BitmapOverlay() {
+    private var w = 1280
+    private var h = 720
+    private var blank: Bitmap? = null
+    private val bufs = arrayOfNulls<Bitmap>(2)
+    private var flip = 0
+
+    override fun configure(videoSize: Size) {
+        w = videoSize.width.coerceAtLeast(2); h = videoSize.height.coerceAtLeast(2); blank = null
+    }
+
+    override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        val a = transAt(presentationTimeUs / 1000, bounds, kinds)
+        if (a == null) {
+            var bl = blank
+            if (bl == null) { bl = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); blank = bl }
+            return bl!!
+        }
+        flip = 1 - flip
+        var bb = bufs[flip]
+        if (bb == null || bb.width != w || bb.height != h) { bb = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); bufs[flip] = bb }
+        bb!!.eraseColor(0)
+        val k = a.first
+        val c = a.second
+        if (k >= 5) drawTransShape(Canvas(bb), w.toFloat(), h.toFloat(), k, c, transColors[k])
+        else bb.eraseColor((transColors[k] and 0x00FFFFFF) or ((c.coerceIn(0f, 1f) * 255).toInt() shl 24))
+        return bb
+    }
+}
+
 @Composable
 fun TransPanel(sel: Int, clipCount: Int, mix: Int, onMix: (Int) -> Unit, onShuffle: () -> Unit, onSel: (Int) -> Unit) {
     Text("🎞 Transition (where two clips join)", style = MaterialTheme.typography.titleSmall)
