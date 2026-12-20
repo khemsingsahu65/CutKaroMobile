@@ -150,3 +150,31 @@ class PipOverlay(private val ctx: Context, private val pips: List<PipState>, pri
         return bmp
     }
 }
+
+/** Temporary debug: burns the PiP counters into the top-left of the exported video, so the result is visible in the video itself. */
+@OptIn(UnstableApi::class)
+class PipDiagOverlay : BitmapOverlay() {
+    private var w = 1280
+    private var h = 720
+    private var lastKey = ""
+    private var lastBmp: Bitmap? = null
+    override fun configure(videoSize: Size) {
+        w = videoSize.width.coerceAtLeast(2); h = videoSize.height.coerceAtLeast(2); lastKey = ""; lastBmp = null
+    }
+    override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        val txt = "PIP calls=${PipDiag.calls} active=${PipDiag.active} drawn=${PipDiag.drawn} ${PipDiag.err.take(70)}"
+        val key = (PipDiag.calls / 15).toString() + PipDiag.err.length + PipDiag.drawn.coerceAtMost(1)
+        val old = lastBmp
+        if (old != null && key == lastKey) return old
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.textSize = h / 28f
+        p.color = 0xFF000000.toInt()
+        cv.drawRect(0f, 0f, w.toFloat(), p.textSize * 1.6f, p)
+        p.color = 0xFFFFEB3B.toInt()
+        cv.drawText(txt, 8f, p.textSize * 1.15f, p)
+        lastKey = key; lastBmp = bmp
+        return bmp
+    }
+}
