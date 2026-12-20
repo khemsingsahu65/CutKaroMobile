@@ -429,6 +429,16 @@ class VoiceRec {
 }
 
 
+/** Makes sure the export always has a continuous sound track (silence where a clip has no sound), so sound and picture stay together. Works with whichever name this Media3 version uses. */
+fun forceAudioTrackOn(builder: Any) {
+    for (n in listOf("setForceAudioTrack", "experimentalSetForceAudioTrack")) {
+        try {
+            builder.javaClass.getMethod(n, java.lang.Boolean.TYPE).invoke(builder, true)
+            return
+        } catch (e: Throwable) { }
+    }
+}
+
 // ===================== ऑटो कैप्शन (Vosk, बिना इंटरनेट के पहचान) =====================
 data class W(val t: String, val s: Long, val e: Long)
 
@@ -2373,7 +2383,9 @@ fun Editor(speak: (String) -> Unit) {
                         if (ap.isNotEmpty() || vf.isNotEmpty()) setEffects(Effects(ap, vf))
                     }.build()
                 }
-                val seq = EditedMediaItemSequence.Builder().apply { items.forEach { addItem(it) } }.build()
+                val seqB = EditedMediaItemSequence.Builder().apply { items.forEach { addItem(it) } }
+                forceAudioTrackOn(seqB)
+                val seq = seqB.build()
                 val seqs = mutableListOf(seq)
                 PipDiag.stage = stage; if (stage == 0) { PipDiag.drawn = 0; PipDiag.calls = 0; PipDiag.active = 0; PipDiag.err = "" }
                 val pipOutAspect = when (fmtSel) { 1 -> 16f / 9f; 2 -> 9f / 16f; 3 -> 1f; else -> srcAspect }
@@ -2458,6 +2470,7 @@ fun Editor(speak: (String) -> Unit) {
                 if (fadeInSel > 0 || fadeOutSel > 0) ovs.add(FadeOverlay(totalMs, fadeMs[fadeInSel], fadeMs[fadeOutSel]))
                 if (stage < 3 && ovs.isNotEmpty()) vfx.add(OverlayEffect(ImmutableList.copyOf(ovs)))
                 val compB = Composition.Builder(seqs).setEffects(Effects(listOf<AudioProcessor>(), vfx))
+                forceAudioTrackOn(compB)
                 val comp = compB.build()
                 val out = File(ctx.cacheDir, "cutkaro_out.mp4").also { it.delete() }
                 val tr = transformerBuilder(ctx, expQ).addListener(object : Transformer.Listener {
