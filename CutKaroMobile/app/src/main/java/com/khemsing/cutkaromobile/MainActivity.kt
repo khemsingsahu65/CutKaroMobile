@@ -1831,6 +1831,8 @@ fun Editor(speak: (String) -> Unit) {
     val recorder = remember { VoiceRec() }
     var fadeInSel by remember { mutableIntStateOf(0) }
     var transSel by remember { mutableIntStateOf(0) }
+    var transMix by remember { mutableIntStateOf(0) }
+    var transSeed by remember { mutableIntStateOf(1) }
     var decoLetter by remember { mutableIntStateOf(0) }
     val maskS = remember { MaskState() }
     var layer by remember { mutableStateOf("clip") }
@@ -2452,7 +2454,7 @@ fun Editor(speak: (String) -> Unit) {
                 if (decoLetter > 0 || decoVig > 0 || decoBorder > 0) ovs.add(DecoOverlay(decoLetter, decoVig, decoBorder))
                 if (titles.isNotEmpty() || imgs.isNotEmpty()) ovs.add(FrameOverlay(titles, imgs))
                 if (tick.on && tick.text.isNotBlank()) ovs.add(TickerOverlay(tick.cfg()))
-                if (transSel > 0 && clips.size > 1) ovs.add(TransOverlay(clipBoundaries(clips), transHalfMs[transSel], transColors[transSel], transSel))
+                if ((transSel > 0 || transMix > 0) && clips.size > 1) ovs.add(TransMixOverlay(clipBoundaries(clips), if (transMix == 0) List(clips.size - 1) { transSel } else mixKinds(clips.size - 1, transMix, transSeed)))
                 if (fadeInSel > 0 || fadeOutSel > 0) ovs.add(FadeOverlay(totalMs, fadeMs[fadeInSel], fadeMs[fadeOutSel]))
                 if (stage < 3 && ovs.isNotEmpty()) vfx.add(OverlayEffect(ImmutableList.copyOf(ovs)))
                 val compB = Composition.Builder(seqs).setEffects(Effects(listOf<AudioProcessor>(), vfx))
@@ -2851,13 +2853,18 @@ fun Editor(speak: (String) -> Unit) {
                 if (fi > 0 && posMs < fi) fa = 1f - posMs.toFloat() / fi
                 if (fo > 0 && posMs > totalMs - fo) fa = maxOf(fa, (posMs - (totalMs - fo)).toFloat() / fo)
                 if (fa > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = fa.coerceIn(0f, 1f))))
-                if (transSel > 0 && clips.size > 1) {
-                    val ta = transAlpha(posMs, clipBoundaries(clips), transHalfMs[transSel])
-                    if (ta > 0f && transSel >= 5) {
-                        val tq = (ta * 40f).toInt()
-                        val tb = remember(tq, transSel, ar) { transShapeBitmap(360, (360f / ar).toInt(), transSel, tq / 40f, transColors[transSel]) }
-                        androidx.compose.foundation.Image(tb.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
-                    } else if (ta > 0f) Box(Modifier.fillMaxSize().background(Color(transColors[transSel]).copy(alpha = ta.coerceIn(0f, 1f))))
+                if ((transSel > 0 || transMix > 0) && clips.size > 1) {
+                    val tks = if (transMix == 0) List(clips.size - 1) { transSel } else mixKinds(clips.size - 1, transMix, transSeed)
+                    val tAt = transAt(posMs, clipBoundaries(clips), tks)
+                    if (tAt != null) {
+                        val tk = tAt.first
+                        val ta = tAt.second
+                        if (tk >= 5) {
+                            val tq = (ta * 40f).toInt()
+                            val tb = remember(tq, tk, ar) { transShapeBitmap(360, (360f / ar).toInt(), tk, tq / 40f, transColors[tk]) }
+                            androidx.compose.foundation.Image(tb.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
+                        } else Box(Modifier.fillMaxSize().background(Color(transColors[tk]).copy(alpha = ta.coerceIn(0f, 1f))))
+                    }
                 }
             }
         }
@@ -3413,6 +3420,20 @@ fun Editor(speak: (String) -> Unit) {
                                 Button(onClick = { upd(p.copy(durMs = maxOf(totalMs - p.startMs, 1000L))) }) { Text("⇥ Until end of video", fontSize = 12.sp) }
                                 OutlinedButton(onClick = { upd(p.copy(startMs = 0L, durMs = maxOf(totalMs, 1000L))) }) { Text("↔ Whole video", fontSize = 12.sp) }
                             }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                OutlinedButton(onClick = { upd(p.copy(durMs = 10_000L)) }) { Text("⏱ 10 sec", fontSize = 12.sp) }
+                                OutlinedButton(onClick = { upd(p.copy(durMs = 30_000L)) }) { Text("⏱ 30 sec", fontSize = 12.sp) }
+                                OutlinedButton(onClick = { upd(p.copy(durMs = 60_000L)) }) { Text("⏱ 1 min", fontSize = 12.sp) }
+                                OutlinedButton(onClick = { upd(p.copy(durMs = 120_000L)) }) { Text("⏱ 2 min", fontSize = 12.sp) }
+                            }
+                            OutlinedButton(onClick = {
+                                pics = pics.map { q -> q.copy(durMs = maxOf(totalMs - q.startMs, 1000L)) }
+                                status = "All ${pics.size} photos/logos now stay until the end of the video"
+                            }) { Text("⇥ ALL photos/logos → until end", fontSize = 12.sp) }
+                            OutlinedButton(onClick = {
+                                pics = pics.map { q -> q.copy(startMs = 0L, durMs = maxOf(totalMs, 1000L)) }
+                                status = "All ${pics.size} photos/logos now cover the whole video"
+                            }) { Text("↔ ALL photos/logos → whole video", fontSize = 12.sp) }
                             Text("You can also drag the ⋮ handle at the right end of the orange bar in the timeline to make it longer or shorter.", fontSize = 11.sp)
                             Text("Layer (which one stays on top)", fontSize = 12.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3541,7 +3562,7 @@ fun Editor(speak: (String) -> Unit) {
                         ChipRow(fadeOpts, fadeOutSel) { fadeOutSel = it }
                         Text("Fade is applied only in Export, not shown in the preview.", fontSize = 11.sp)
                     }
-                    "trans" -> Part { TransPanel(transSel, clips.size) { transSel = it } }
+                    "trans" -> Part { TransPanel(transSel, clips.size, transMix, { transMix = it }, { transSeed++ }) { transSel = it } }
                     "draw" -> Part {
                         Text("✏ Drawing (draw with your finger)", style = MaterialTheme.typography.titleSmall)
                         Text("Draw arrows, circles, outlines or write by hand on the frame at the yellow line. When done it is placed like a photo that you can drag, rotate, resize or delete.", fontSize = 11.sp)

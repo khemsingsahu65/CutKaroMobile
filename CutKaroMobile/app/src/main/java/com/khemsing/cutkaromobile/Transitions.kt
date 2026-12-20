@@ -122,10 +122,22 @@ class TransOverlay(private val bounds: List<Long>, private val half: Long, priva
 }
 
 @Composable
-fun TransPanel(sel: Int, clipCount: Int, onSel: (Int) -> Unit) {
+fun TransPanel(sel: Int, clipCount: Int, mix: Int, onMix: (Int) -> Unit, onShuffle: () -> Unit, onSel: (Int) -> Unit) {
     Text("🎞 Transition (where two clips join)", style = MaterialTheme.typography.titleSmall)
     Text("Where one clip ends and the next begins there is no sudden jump — dip to black/white, curtain, iris circle, blinds or wipe. Shown in the preview and in the export.", fontSize = 11.sp)
     Spacer(Modifier.height(6.dp))
-    ChipRow(transNames, sel, onSel)
+    Text("How to use it", fontSize = 12.sp)
+    ChipRow(transMixNames, mix, onMix)
+    if (mix == 0) {
+        Text("Pick one effect for every join:", fontSize = 12.sp)
+        ChipRow(transNames, sel, onSel)
+    } else {
+        Text(
+            if (mix == 1) "Every join gets the next effect in the list (Black dip, White flash, Curtain, Iris, Blinds, Wipe …), then it repeats. Good for 60 clips in one tap."
+            else "Every join gets a random effect (never the same twice in a row). Tap Shuffle for a new random set.",
+            fontSize = 11.sp
+        )
+        if (mix == 2) OutlinedButton(onClick = onShuffle) { Text("🎲 Shuffle again") }
+    }
     if (clipCount < 2) Text("Note: a transition needs at least 2 clips.", fontSize = 11.sp)
 }
