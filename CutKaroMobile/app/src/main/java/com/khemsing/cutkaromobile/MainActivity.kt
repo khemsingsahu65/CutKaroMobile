@@ -1882,11 +1882,11 @@ fun Editor(speak: (String) -> Unit) {
     LaunchedEffect(chromaOn, chromaKeySel, chromaSim, bgSel, lookSel, lookK, pvLook, pvK) {
         try {
             delay(250)
-            val pe = (if (chromaOn) listOf<Effect>(chromaEffect()) else listOf<Effect>()) + lookEffects(lookSel, lookK) + lookEffects(pvLook, pvK)
+            val pe = (if (chromaOn) listOf<Effect>(chromaEffect()) else listOf<Effect>()) 
             var changed = false
             if (pe.isNotEmpty()) { player.setVideoEffects(pe); effUsed = true; changed = true }
             else if (effUsed) { player.setVideoEffects(listOf<Effect>()); effUsed = false; changed = true }
-            effDiag = "Preview: ${pe.size} effect(s) sent • global look=${looks13[lookSel]} • clip look=${looks13[pvLook.coerceIn(0, looks13.lastIndex)]}"
+            effDiag = "Preview colour filter: ${pe.size} other effect(s) • global look=${looks13[lookSel]} • clip look=${looks13[pvLook.coerceIn(0, looks13.lastIndex)]}"
             if (changed && player.mediaItemCount > 0) {
                 // ExoPlayer नए effects तभी लगाता है जब video दोबारा लोड हो
                 val idx = player.currentMediaItemIndex
@@ -2934,11 +2934,33 @@ fun Editor(speak: (String) -> Unit) {
                 val bw = maxWidth
                 val bh = maxHeight
                 AndroidView(
-                    factory = {
-                        PlayerView(it).apply { this.player = player; useController = false }
+                    factory = { c ->
+                        // own TextureView (not PlayerView/SurfaceView) so the Color look can be shown on it in the preview
+                        val root = android.widget.FrameLayout(c)
+                        val fl = AspectRatioFrameLayout(c)
+                        val tv = android.view.TextureView(c)
+                        fl.addView(tv, android.widget.FrameLayout.LayoutParams(-1, -1))
+                        root.addView(fl, android.widget.FrameLayout.LayoutParams(-1, -1, android.view.Gravity.CENTER))
+                        player.setVideoTextureView(tv)
+                        player.addListener(object : Player.Listener {
+                            override fun onVideoSizeChanged(vs: androidx.media3.common.VideoSize) {
+                                if (vs.height > 0 && vs.width > 0) fl.setAspectRatio(vs.width * vs.pixelWidthHeightRatio / vs.height)
+                            }
+                        })
+                        root.tag = fl
+                        fl.tag = tv
+                        root
                     },
-                    update = {
-                        it.resizeMode = if (fmtSel == 0 || (bgSel != 0 && bgFit)) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    update = { root ->
+                        val fl = root.tag as AspectRatioFrameLayout
+                        fl.resizeMode = if (fmtSel == 0 || (bgSel != 0 && bgFit)) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        val tv = fl.tag as android.view.TextureView
+                        val cm = android.graphics.ColorMatrix()
+                        lookColorMatrix(lookSel, lookK)?.let { cm.postConcat(it) }
+                        lookColorMatrix(pvLook, pvK)?.let { cm.postConcat(it) }
+                        val pt = android.graphics.Paint()
+                        pt.colorFilter = android.graphics.ColorMatrixColorFilter(cm)
+                        tv.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, pt)
                     },
                     modifier = Modifier.fillMaxSize().graphicsLayer {
                         val z = clips.getOrNull(sel)?.zoom ?: 1f
