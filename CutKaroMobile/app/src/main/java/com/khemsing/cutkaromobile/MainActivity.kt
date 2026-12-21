@@ -138,8 +138,7 @@ fun natCompare(a: String, b: String): Int {
     return (a.length - i) - (b.length - j)
 }
 
-data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false, val speed: Float = 1f, val vol: Float = 1f, val zoom: Float = 1f, val rot: Int = 0, val flip: Boolean = false, val mask: Int = 0, val toEnd: Boolean = false)
-data class Title(val text: String, val startMs: Long, val durMs: Long, val style: Int, val px: Float = -2f, val py: Float = -2f)
+data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false, val speed: Float = 1f, val vol: Float = 1f, val zoom: Float = 1f, val rot: Int = 0, val flip: Boolean = false, val flip: Boolean = false, val mask: Int = 0, val toEnd: Boolean = false, val look: Int = 0, val lookK: Float = 1f)(val text: String, val startMs: Long, val durMs: Long, val style: Int, val px: Float = -2f, val py: Float = -2f)
 /** वीडियो के ऊपर लगने वाली फोटो / लोगो। x, y: -1..1 (बीच = 0), size: चौड़ाई का हिस्सा */
 data class Pic(val uri: Uri, val name: String, val startMs: Long, val durMs: Long, val x: Float, val y: Float, val size: Float, val rot: Float = 0f, val flip: Boolean = false, val alpha: Float = 1f, val anim: Int = 0, val mask: Int = 0, val toEnd: Boolean = false)
 data class Snap(val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>)
@@ -1616,7 +1615,7 @@ fun stateJson(
         val ca = JSONArray()
         clips.forEach {
             ca.put(JSONObject().put("u", it.uri.toString()).put("n", it.name).put("d", it.durMs)
-                .put("s", it.startMs).put("e", it.endMs).put("m", it.mute).put("v", it.speed.toDouble()).put("g", it.vol.toDouble()).put("z", it.zoom.toDouble()).put("r", it.rot).put("f", it.flip))
+                .put("s", it.startMs).put("e", it.endMs).put("m", it.mute).put("v", it.speed.toDouble()).put("g", it.vol.toDouble()).put("z", it.zoom.toDouble()).put("r", it.rot).put("f", it.flip).put("mk", it.mask).put("lk", it.look).put("lq", it.lookK.toDouble()))
         }
         val ta = JSONArray()
         titles.forEach {
@@ -1662,7 +1661,7 @@ fun parseState(ctx: Context, txt: String?): Saved? = try {
         for (i in 0 until ca.length()) {
             val c = ca.getJSONObject(i)
             val u = Uri.parse(c.getString("u"))
-            if (canOpen(ctx, u)) clips.add(Clip(u, c.getString("n"), c.getLong("d"), c.getLong("s"), c.getLong("e"), c.getBoolean("m"), c.optDouble("v", 1.0).toFloat(), c.optDouble("g", 1.0).toFloat(), c.optDouble("z", 1.0).toFloat(), c.optInt("r", 0), c.optBoolean("f", false)))
+            if (canOpen(ctx, u)) clips.add(Clip(u, c.getString("n"), c.getLong("d"), c.getLong("s"), c.getLong("e"), c.getBoolean("m"), c.optDouble("v", 1.0).toFloat(), c.optDouble("g", 1.0).toFloat(), c.optDouble("z", 1.0).toFloat(), c.optInt("r", 0), c.optBoolean("f", false), c.optInt("mk", 0), false, c.optInt("lk", 0), c.optDouble("lq", 1.0).toFloat()))
         }
         val ta = o.getJSONArray("titles")
         val titles = mutableListOf<Title>()
@@ -1776,6 +1775,8 @@ fun Editor(speak: (String) -> Unit) {
     var fmtSel by remember { mutableIntStateOf(saved?.fmt ?: 0) }
     var lookSel by remember { mutableIntStateOf((saved?.look ?: 0).coerceIn(0, looks13.lastIndex)) }
     var lookK by remember { mutableFloatStateOf(1f) }
+    var pvLook by remember { mutableIntStateOf(0) }
+    var pvK by remember { mutableFloatStateOf(1f) }
     var hist by remember { mutableStateOf(listOf(Snap(clips, titles, pics))) }
     var redoStack by remember { mutableStateOf(listOf<Snap>()) }
     var cat by remember { mutableStateOf("") }
@@ -1876,10 +1877,10 @@ fun Editor(speak: (String) -> Unit) {
 
     val player = remember { ExoPlayer.Builder(ctx).build() }
     var effUsed by remember { mutableStateOf(false) }
-    LaunchedEffect(chromaOn, chromaKeySel, chromaSim, bgSel, lookSel, lookK) {
+    LaunchedEffect(chromaOn, chromaKeySel, chromaSim, bgSel, lookSel, lookK, pvLook, pvK) {
         try {
             delay(250)
-            val pe = (if (chromaOn) listOf<Effect>(chromaEffect()) else listOf<Effect>()) + lookEffects(lookSel, lookK)
+            val pe = (if (chromaOn) listOf<Effect>(chromaEffect()) else listOf<Effect>()) + lookEffects(lookSel, lookK) + lookEffects(pvLook, pvK)
             var changed = false
             if (pe.isNotEmpty()) { player.setVideoEffects(pe); effUsed = true; changed = true }
             else if (effUsed) { player.setVideoEffects(listOf<Effect>()); effUsed = false; changed = true }
@@ -1939,6 +1940,12 @@ fun Editor(speak: (String) -> Unit) {
     val posNow by rememberUpdatedState(posMs)
     val totalMs = clips.sumOf { lenOf(it) }
     LaunchedEffect(totalMs) { if (pics.any { it.toEnd }) pics = pics.map { if (it.toEnd) it.copy(durMs = maxOf(totalMs - it.startMs, 1000L)) else it } }
+    val derivedSelForLook = if (clips.isEmpty()) -1 else idxAt(posMs)
+    LaunchedEffect(lockedSel, derivedSelForLook, clips) {
+        val c = clips.getOrNull((lockedSel ?: derivedSelForLook))
+        if (pvLook != (c?.look ?: 0)) pvLook = c?.look ?: 0
+        if (pvK != (c?.lookK ?: 1f)) pvK = c?.lookK ?: 1f
+    }
     val derivedSel = if (clips.isEmpty()) -1 else idxAt(posMs)
     val sel = (lockedSel ?: derivedSel).let { if (it in clips.indices) it else -1 }
 
@@ -2324,6 +2331,35 @@ fun Editor(speak: (String) -> Unit) {
         projDlg = false
         status = "🆕 New empty project. The old one is saved in 📁 Projects"
     }
+    var beatN by remember { mutableIntStateOf(1) }
+    var beatInfo by remember { mutableStateOf("") }
+    var beatBusy by remember { mutableStateOf(false) }
+    fun beatSyncNow() {
+        val mu = music
+        if (mu == null) { status = "Add music first (🎵 Audio → Music)"; return }
+        if (clips.isEmpty()) { status = "Add videos first"; return }
+        if (beatBusy) return
+        beatBusy = true
+        status = "🥁 Listening to the music beat…"
+        val nBeats = intArrayOf(1, 2, 4, 8)[beatN]
+        scope.launch {
+            try {
+                val res = withContext(Dispatchers.Default) {
+                    val p = decodePcm(ctx, mu, 0L, 60000L)
+                    if (p == null) null else detectBeat(p)
+                }
+                if (res == null) status = "Could not find the beat in this music (too short or no clear rhythm)"
+                else {
+                    val bpm = 60000.0 / res.first
+                    val before = clips.size
+                    clips = beatCut(clips, res.first, res.second, nBeats)
+                    beatInfo = "Tempo ≈ ${bpm.toInt()} BPM • each cut = $nBeats beat(s) = ${"%.2f".format(res.first * nBeats / 1000)} s"
+                    status = "✅ $before clips cut on the beat (${bpm.toInt()} BPM). Press play to check; use Undo if you do not like it"
+                }
+            } catch (e: Throwable) { status = "Beat sync failed: ${e.message}" }
+            beatBusy = false
+        }
+    }
     var volBusy by remember { mutableStateOf(false) }
     fun autoVolumeNow() {
         if (volBusy) return
@@ -2481,6 +2517,7 @@ fun Editor(speak: (String) -> Unit) {
                                     .setRotationDegrees(c.rot.toFloat()).build()
                             )
                         }
+                        if (c.look > 0) vf.addAll(lookEffects(c.look, c.lookK))
                         if (ap.isNotEmpty() || vf.isNotEmpty()) setEffects(Effects(ap, vf))
                     }.build()
                 }
@@ -2662,6 +2699,7 @@ fun Editor(speak: (String) -> Unit) {
             confirmButton = { Button(onClick = { playLast(ctx) }) { Text("▶ Play") } },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { shareLast(ctx) }) { Text("📤 Share") }
                     OutlinedButton(onClick = { openFolder(ctx) }) { Text("📁 Folder") }
                     OutlinedButton(onClick = { doneDlg = false }) { Text("OK") }
                 }
@@ -3613,8 +3651,54 @@ fun Editor(speak: (String) -> Unit) {
                             }
                         }
                     }
+                    "beat" -> Part {
+                        Text("🥁 Beat Sync: cut clips on the music beat", style = MaterialTheme.typography.titleSmall)
+                        Text("First add music in 🎵 Music/Voice. This finds the beat of your music and trims every clip so each cut falls exactly on a beat. Music plays from the start of the video.", fontSize = 11.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Text("One clip lasts…", fontSize = 12.sp)
+                        ChipRow(listOf("1 beat", "2 beats", "4 beats", "8 beats"), beatN) { beatN = it }
+                        Spacer(Modifier.height(6.dp))
+                        Button(onClick = { beatSyncNow() }, enabled = !beatBusy) { Text(if (beatBusy) "⏳ Listening…" else "🥁 Detect beat & cut all clips") }
+                        if (beatInfo.isNotEmpty()) Text(beatInfo, fontSize = 12.sp)
+                        Text("Tip: use 🎞 Transition → Different each, so every beat gets a new effect. If the cuts feel at half or double speed, try 2 beats or 1 beat. Undo (top) brings the old lengths back.", fontSize = 11.sp)
+                    }
                     "look" -> Part {
                         LookPanel(lookSel, lookK, { lookSel = it }) { lookK = it }
+                        Spacer(Modifier.height(10.dp))
+                        Text("🎞 Different look for each clip", style = MaterialTheme.typography.titleSmall)
+                        Text("Tip: set the look above to Normal when you use per-clip looks, otherwise both are added together. The preview shows the look of the selected clip; the export gives every clip its own look.", fontSize = 11.sp)
+                        Spacer(Modifier.height(4.dp))
+                        val lc = clips.getOrNull(sel)
+                        if (lc == null) Text("Tap a clip in the timeline to give it its own look.", fontSize = 12.sp)
+                        else {
+                            Text("Clip ${sel + 1}: ${looks13[lc.look]}", fontSize = 12.sp)
+                            ChipRow(looks13, lc.look) { v -> clips = clips.toMutableList().also { it[sel] = lc.copy(look = v) } }
+                            if (lc.look != 0) {
+                                Text("Strength: ${(lc.lookK * 100).toInt()}%", fontSize = 12.sp)
+                                Slider(value = lc.lookK, valueRange = 0.1f..1f, onValueChange = { v -> clips = clips.toMutableList().also { it[sel] = lc.copy(lookK = v) } })
+                            }
+                            Button(onClick = {
+                                clips = clips.map { it.copy(look = lc.look, lookK = lc.lookK) }
+                                status = "✅ Look \"${looks13[lc.look]}\" applied to ALL ${clips.size} clips"
+                            }) { Text("▶ Use this look on ALL clips") }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = {
+                                clips = clips.mapIndexed { i, c -> c.copy(look = 1 + i % 12, lookK = 1f) }
+                                status = "🔁 Looks given to ${clips.size} clips, one after another"
+                            }) { Text("🔁 Cycle in order", fontSize = 12.sp) }
+                            OutlinedButton(onClick = {
+                                var prev = 0
+                                clips = clips.map { c ->
+                                    var n = 1 + kotlin.random.Random.nextInt(12)
+                                    if (n == prev) n = 1 + n % 12
+                                    prev = n; c.copy(look = n, lookK = 1f)
+                                }
+                                status = "🎲 Random looks given to ${clips.size} clips"
+                            }) { Text("🎲 Random each", fontSize = 12.sp) }
+                            OutlinedButton(onClick = { clips = clips.map { it.copy(look = 0) }; status = "Clip looks cleared" }) { Text("Clear", fontSize = 12.sp) }
+                        }
                     }
                     "cap" -> Part {
                         Text("🤖 Auto Caption (from recording / video, automatically)", style = MaterialTheme.typography.titleSmall)
@@ -4369,6 +4453,7 @@ fun Editor(speak: (String) -> Unit) {
                         ToolBtn("🎧", "Studio", panel == "astu") { pn("astu") }
                         ToolBtn("🔊", "Sound FX", panel == "sfx") { pn("sfx") }
                         ToolBtn("🗣", "Text→Speech", panel == "tts") { pn("tts") }
+                        ToolBtn("🥁", "Beat Sync", panel == "beat") { pn("beat") }
                     }
                     "ai" -> {
                         ToolBtn("🤖", "Auto caption", panel == "cap") { pn("cap") }
