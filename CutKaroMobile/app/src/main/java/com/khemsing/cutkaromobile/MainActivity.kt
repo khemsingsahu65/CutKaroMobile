@@ -1604,12 +1604,12 @@ fun Part(content: @Composable () -> Unit) {
 
 class Saved(
     val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>, val music: Uri?, val musicName: String,
-    val vol: Float, val fmt: Int, val look: Int
+    val vol: Float, val fmt: Int, val look: Int, val pips: List<PipState> = listOf()
 )
 
 fun stateJson(
     clips: List<Clip>, titles: List<Title>, pics: List<Pic>,
-    music: Uri?, musicName: String, vol: Float, fmt: Int, look: Int
+    music: Uri?, musicName: String, vol: Float, fmt: Int, look: Int, pips: List<PipState> = listOf()
 ): String {
     try {
         val o = JSONObject()
@@ -1628,16 +1628,16 @@ fun stateJson(
                 .put("x", it.x.toDouble()).put("y", it.y.toDouble()).put("z", it.size.toDouble()).put("te", it.toEnd))
         }
         o.put("clips", ca).put("titles", ta).put("pics", pa).put("music", music?.toString() ?: "")
-            .put("musicName", musicName).put("vol", vol.toDouble()).put("fmt", fmt).put("look", look)
+            .put("musicName", musicName).put("vol", vol.toDouble()).put("fmt", fmt).put("look", look).put("pips", pipsToJson(pips))
         return o.toString()
     } catch (e: Exception) { return "" }
 }
 
 fun saveState(
     ctx: Context, clips: List<Clip>, titles: List<Title>, pics: List<Pic>,
-    music: Uri?, musicName: String, vol: Float, fmt: Int, look: Int
+    music: Uri?, musicName: String, vol: Float, fmt: Int, look: Int, pips: List<PipState> = listOf()
 ) {
-    val j = stateJson(clips, titles, pics, music, musicName, vol, fmt, look)
+    val j = stateJson(clips, titles, pics, music, musicName, vol, fmt, look, pips)
     if (j.isNotEmpty()) ctx.getSharedPreferences("cutkaro", Context.MODE_PRIVATE).edit().putString("auto", j).apply()
 }
 
@@ -1684,7 +1684,7 @@ fun parseState(ctx: Context, txt: String?): Saved? = try {
         val ms = o.optString("music", "")
         val mu = if (ms.isNotEmpty()) Uri.parse(ms).takeIf { canOpen(ctx, it) } else null
         Saved(clips, titles, pics, mu, if (mu != null) o.optString("musicName", "") else "",
-            o.optDouble("vol", 0.5).toFloat(), o.optInt("fmt", 0), o.optInt("look", 0))
+            o.optDouble("vol", 0.5).toFloat(), o.optInt("fmt", 0), o.optInt("look", 0), pipsFromJson(ctx, o.optJSONArray("pips")))
     }
 } catch (e: Exception) { null }
 
@@ -1902,7 +1902,7 @@ fun Editor(speak: (String) -> Unit) {
     val musicPlayer = remember { ExoPlayer.Builder(ctx).build() }
     val voicePlayer = remember { ExoPlayer.Builder(ctx).build() }
     val sfxPlayer = remember { ExoPlayer.Builder(ctx).build() }
-    val pips = remember { mutableStateListOf<PipState>() }
+    val pips = remember { mutableStateListOf<PipState>().also { l -> l.addAll(saved?.pips ?: listOf()) } }
     var pipSel by remember { mutableIntStateOf(-1) }
     var dragI by remember { mutableIntStateOf(-1) }
     var dragDx by remember { mutableFloatStateOf(0f) }
@@ -2123,9 +2123,10 @@ fun Editor(speak: (String) -> Unit) {
             } else musicPlayer.pause()
         }
     }
-    LaunchedEffect(clips, titles, pics, music, musicName, musicVol, fmtSel, lookSel) {
+    val pipSig = pipsToJson(pips.toList()).toString()
+    LaunchedEffect(clips, titles, pics, music, musicName, musicVol, fmtSel, lookSel, pipSig) {
         delay(700)
-        saveState(ctx, clips, titles, pics, music, musicName, musicVol, fmtSel, lookSel)
+        saveState(ctx, clips, titles, pics, music, musicName, musicVol, fmtSel, lookSel, pips.toList())
     }
     LaunchedEffect(clips, titles, pics) {
         delay(500)
@@ -2288,7 +2289,7 @@ fun Editor(speak: (String) -> Unit) {
     var projDlg by remember { mutableStateOf(false) }
     var projName by remember { mutableStateOf("") }
     var projTick by remember { mutableIntStateOf(0) }
-    fun curJson() = stateJson(clips, titles, pics, music, musicName, musicVol, fmtSel, lookSel)
+    fun curJson() = stateJson(clips, titles, pics, music, musicName, musicVol, fmtSel, lookSel, pips.toList())
     fun applySaved(sv: Saved?) {
         try { trHolder[0]?.cancel() } catch (_: Throwable) {}
         clips = sv?.clips ?: listOf()
@@ -2300,7 +2301,7 @@ fun Editor(speak: (String) -> Unit) {
         musicVol = sv?.vol ?: 0.5f
         fmtSel = sv?.fmt ?: 0
         lookSel = (sv?.look ?: 0).coerceIn(0, looks13.lastIndex)
-        pips.clear()
+        pips.clear(); pips.addAll(sv?.pips ?: listOf())
         voice = null
         lockedSel = null
         transSel = 0
@@ -2750,7 +2751,7 @@ fun Editor(speak: (String) -> Unit) {
                             TextButton(onClick = { f.delete(); projTick++ }) { Text("🗑") }
                         }
                     }
-                    Text("Note: if a video was deleted from the phone, it is skipped when opening. Video overlays (PiP) are not saved in projects yet.", fontSize = 11.sp)
+                    Text("Note: if a video was deleted from the phone, it is skipped when opening. Video overlays (PiP) are saved too.", fontSize = 11.sp)
                 }
             },
             confirmButton = { TextButton(onClick = { projDlg = false }) { Text("Close") } }

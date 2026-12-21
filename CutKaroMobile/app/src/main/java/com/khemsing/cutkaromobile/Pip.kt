@@ -315,3 +315,37 @@ fun PipPanel(pips: SnapshotStateList<PipState>, selIdx: Int, onSel: (Int) -> Uni
         }
     }
 }
+
+
+fun pipsToJson(list: List<PipState>): org.json.JSONArray {
+    val a = org.json.JSONArray()
+    list.forEach { p ->
+        val u = p.uri ?: return@forEach
+        a.put(org.json.JSONObject().put("u", u.toString()).put("n", p.name).put("d", p.durMs).put("s", p.startMs)
+            .put("z", p.size.toDouble()).put("x", p.x.toDouble()).put("y", p.y.toDouble()).put("r", p.rot.toDouble())
+            .put("m", p.mute).put("a", p.alpha.toDouble()).put("k", p.mask)
+            .put("cl", p.cl.toDouble()).put("ct", p.ct.toDouble()).put("cr", p.cr.toDouble()).put("cb", p.cb.toDouble()))
+    }
+    return a
+}
+
+fun pipsFromJson(ctx: android.content.Context, a: org.json.JSONArray?): List<PipState> {
+    val out = mutableListOf<PipState>()
+    if (a == null) return out
+    for (i in 0 until a.length()) {
+        try {
+            val o = a.getJSONObject(i)
+            val u = Uri.parse(o.getString("u"))
+            if (!canOpen(ctx, u)) continue
+            val p = PipState()
+            p.uri = u; p.name = o.optString("n", ""); p.durMs = o.optLong("d", 0L); p.startMs = o.optLong("s", 0L)
+            p.size = o.optDouble("z", 0.35).toFloat(); p.x = o.optDouble("x", 0.85).toFloat(); p.y = o.optDouble("y", 0.85).toFloat()
+            p.rot = o.optDouble("r", 0.0).toFloat(); p.mute = o.optBoolean("m", true); p.alpha = o.optDouble("a", 1.0).toFloat()
+            p.mask = o.optInt("k", 0)
+            p.cl = o.optDouble("cl", 0.0).toFloat(); p.ct = o.optDouble("ct", 0.0).toFloat()
+            p.cr = o.optDouble("cr", 0.0).toFloat(); p.cb = o.optDouble("cb", 0.0).toFloat()
+            out.add(p)
+        } catch (_: Throwable) {}
+    }
+    return out
+}
