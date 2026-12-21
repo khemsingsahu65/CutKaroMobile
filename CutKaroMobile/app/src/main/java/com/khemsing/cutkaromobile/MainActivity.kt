@@ -1643,7 +1643,7 @@ fun saveState(
 
 fun projDir(ctx: Context): File = File(ctx.filesDir, "projects").also { it.mkdirs() }
 fun projFile(ctx: Context, name: String): File =
-    File(projDir(ctx), name.trim().replace(Regex("[^\\p{L}\\p{N} _-]"), "_").take(40).ifBlank { "Project" } + ".json")
+    File(projDir(ctx), name.trim().replace(Regex("[^\\p{L}\\p{M}\\p{N} _-]"), "_").take(40).ifBlank { "Project" } + ".json")
 fun listProjects(ctx: Context): List<File> =
     (projDir(ctx).listFiles { f -> f.name.endsWith(".json") } ?: arrayOf()).sortedByDescending { it.lastModified() }
 
@@ -1878,6 +1878,7 @@ fun Editor(speak: (String) -> Unit) {
 
     val player = remember { ExoPlayer.Builder(ctx).build() }
     var effUsed by remember { mutableStateOf(false) }
+    var effDiag by remember { mutableStateOf("") }
     LaunchedEffect(chromaOn, chromaKeySel, chromaSim, bgSel, lookSel, lookK, pvLook, pvK) {
         try {
             delay(250)
@@ -1885,6 +1886,7 @@ fun Editor(speak: (String) -> Unit) {
             var changed = false
             if (pe.isNotEmpty()) { player.setVideoEffects(pe); effUsed = true; changed = true }
             else if (effUsed) { player.setVideoEffects(listOf<Effect>()); effUsed = false; changed = true }
+            effDiag = "Preview: ${pe.size} effect(s) sent • global look=${looks13[lookSel]} • clip look=${looks13[pvLook.coerceIn(0, looks13.lastIndex)]}"
             if (changed && player.mediaItemCount > 0) {
                 // ExoPlayer नए effects तभी लगाता है जब video दोबारा लोड हो
                 val idx = player.currentMediaItemIndex
@@ -1899,6 +1901,7 @@ fun Editor(speak: (String) -> Unit) {
             throw e
         } catch (e: Throwable) {
             status = "Preview effect failed: ${e.javaClass.simpleName}"
+            effDiag = "Preview effect FAILED: " + causeChain(e).take(300)
         }
     }
     val musicPlayer = remember { ExoPlayer.Builder(ctx).build() }
@@ -1911,6 +1914,7 @@ fun Editor(speak: (String) -> Unit) {
     DisposableEffect(Unit) {
         val l = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) { effDiag = "Preview player error: ${error.errorCodeName} " + (error.cause?.message ?: "").take(200) }
         }
         player.addListener(l)
         onDispose { player.removeListener(l); player.release(); musicPlayer.release(); voicePlayer.release(); sfxPlayer.release(); recorder.stop(); tts.shutdown() }
@@ -3665,6 +3669,7 @@ fun Editor(speak: (String) -> Unit) {
                     }
                     "look" -> Part {
                         LookPanel(lookSel, lookK, { lookSel = it }) { lookK = it }
+                        if (effDiag.isNotEmpty()) Text(effDiag, fontSize = 11.sp, color = Color(0xFFFFEB3B))
                         Spacer(Modifier.height(10.dp))
                         Text("🎞 Different look for each clip", style = MaterialTheme.typography.titleSmall)
                         Text("Tip: set the look above to Normal when you use per-clip looks, otherwise both are added together. The preview shows the look of the selected clip; the export gives every clip its own look.", fontSize = 11.sp)

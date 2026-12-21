@@ -92,6 +92,10 @@ class PipOverlay(private val ctx: Context, private val pips: List<PipState>, pri
             return e
         }
         PipDiag.active++
+        // Same overlay frames as the last call (the overlay video has fewer frames than the output) -> hand back the SAME bitmap: no redraw, no GL re-upload.
+        val key = act.joinToString("|") { ((ms - it.startMs) / 50L).toString() }
+        val prevBmp = lastBmp
+        if (prevBmp != null && key == lastKey) return prevBmp
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val cv = Canvas(bmp)
         val pt = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -122,6 +126,7 @@ class PipOverlay(private val ctx: Context, private val pips: List<PipState>, pri
             val ww = cx1 - cx0
             val wh = cy1 - cy0
             val win = Bitmap.createBitmap(full, cx0, cy0, ww, wh)
+            if (win !== full) full.recycle()
             // 3) shape mask on the (cropped) window
             if (p.mask > 0) {
                 val wc = Canvas(win)
@@ -141,7 +146,7 @@ class PipOverlay(private val ctx: Context, private val pips: List<PipState>, pri
             cv.restore()
             win.recycle()
         }
-        lastBmp?.let { /* previous frame is released by GC */ }
+        lastKey = key
         lastBmp = bmp
         return bmp
     }
