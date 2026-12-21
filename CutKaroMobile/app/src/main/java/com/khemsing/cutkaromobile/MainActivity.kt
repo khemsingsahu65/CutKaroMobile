@@ -3753,6 +3753,31 @@ fun Editor(speak: (String) -> Unit) {
                         Button(onClick = { autoVolumeNow() }, enabled = !volBusy) { Text(if (volBusy) "⏳ Measuring…" else "🔊 Auto volume: make ALL clips equally loud") }
                         Text("Loud clips are lowered to match the quieter ones. Works on all clips at once.", fontSize = 11.sp)
                         Spacer(Modifier.height(6.dp))
+                        Text("⚙ Change ALL ${clips.size} clips at once", style = MaterialTheme.typography.titleSmall)
+                        Text("Speed for all", fontSize = 12.sp)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { sp ->
+                                OutlinedButton(onClick = { clips = clips.map { it.copy(speed = sp) }; status = "✅ All clips: speed ${sp}x" }) { Text("${sp}x", fontSize = 12.sp) }
+                            }
+                        }
+                        Text("Volume for all", fontSize = 12.sp)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(1f, 0.7f, 0.5f, 0.3f).forEach { v ->
+                                OutlinedButton(onClick = { clips = clips.map { it.copy(vol = v) }; status = "✅ All clips: volume ${(v * 100).toInt()}%" }) { Text("${(v * 100).toInt()}%", fontSize = 12.sp) }
+                            }
+                            OutlinedButton(onClick = { clips = clips.map { it.copy(mute = true) }; status = "🔇 All clips muted" }) { Text("🔇 Mute all", fontSize = 12.sp) }
+                            OutlinedButton(onClick = { clips = clips.map { it.copy(mute = false) }; status = "🔊 Sound on for all clips" }) { Text("🔊 Sound all", fontSize = 12.sp) }
+                        }
+                        Text("Zoom for all", fontSize = 12.sp)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(1f, 1.1f, 1.25f, 1.5f).forEach { z ->
+                                OutlinedButton(onClick = { clips = clips.map { it.copy(zoom = z) }; status = "✅ All clips: zoom ${z}x" }) { Text("${z}x", fontSize = 12.sp) }
+                            }
+                            OutlinedButton(onClick = { clips = clips.map { it.copy(rot = (it.rot + 90) % 360) } }) { Text("⟳ Rotate all", fontSize = 12.sp) }
+                            OutlinedButton(onClick = { clips = clips.map { it.copy(flip = !it.flip) } }) { Text("⇋ Mirror all", fontSize = 12.sp) }
+                        }
+                        Text("Undo (top) brings the old values back.", fontSize = 11.sp)
+                        Spacer(Modifier.height(8.dp))
                         if (c == null) Text("First tap a video clip in the timeline to select it.", fontSize = 12.sp)
                         else {
                             Text("Selected: ${sel + 1}. ${c.name}", fontSize = 12.sp)
