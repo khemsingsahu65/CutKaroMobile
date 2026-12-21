@@ -138,7 +138,8 @@ fun natCompare(a: String, b: String): Int {
     return (a.length - i) - (b.length - j)
 }
 
-data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false, val speed: Float = 1f, val vol: Float = 1f, val zoom: Float = 1f, val rot: Int = 0, val flip: Boolean = false, val flip: Boolean = false, val mask: Int = 0, val toEnd: Boolean = false, val look: Int = 0, val lookK: Float = 1f)(val text: String, val startMs: Long, val durMs: Long, val style: Int, val px: Float = -2f, val py: Float = -2f)
+data class Clip(val uri: Uri, val name: String, val durMs: Long, val startMs: Long = 0, val endMs: Long = durMs, val mute: Boolean = false, val speed: Float = 1f, val vol: Float = 1f, val zoom: Float = 1f, val rot: Int = 0, val flip: Boolean = false, val mask: Int = 0, val toEnd: Boolean = false, val look: Int = 0, val lookK: Float = 1f)
+data class Title(val text: String, val startMs: Long, val durMs: Long, val style: Int, val px: Float = -2f, val py: Float = -2f)
 /** वीडियो के ऊपर लगने वाली फोटो / लोगो। x, y: -1..1 (बीच = 0), size: चौड़ाई का हिस्सा */
 data class Pic(val uri: Uri, val name: String, val startMs: Long, val durMs: Long, val x: Float, val y: Float, val size: Float, val rot: Float = 0f, val flip: Boolean = false, val alpha: Float = 1f, val anim: Int = 0, val mask: Int = 0, val toEnd: Boolean = false)
 data class Snap(val clips: List<Clip>, val titles: List<Title>, val pics: List<Pic>)

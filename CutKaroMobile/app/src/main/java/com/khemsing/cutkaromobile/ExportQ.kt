@@ -30,11 +30,19 @@ fun transformerBuilder(ctx: Context, q: Int): Transformer.Builder {
     b.setAssetLoaderFactory(
         DefaultAssetLoaderFactory(ctx, DefaultDecoderFactory.Builder(ctx).setEnableDecoderFallback(true).build(), Clock.DEFAULT)
     )
-    if (q in 1..4) {
+    val turbo = ctx.getSharedPreferences("cutkaro", Context.MODE_PRIVATE).getBoolean("turbo", true)
+    if (q in 1..4 || turbo) {
+        val vb = VideoEncoderSettings.Builder()
+        if (q in 1..4) vb.setBitrate(qualityMbps[q] * 1_000_000)
+        if (turbo) {
+            // ask the hardware encoder to run as fast as it can (not real-time). Done by reflection so an API difference can never break the build.
+            try {
+                vb.javaClass.getMethod("setEncoderPerformanceParameters", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                    .invoke(vb, Short.MAX_VALUE.toInt(), 1)
+            } catch (_: Throwable) {}
+        }
         b.setEncoderFactory(
-            DefaultEncoderFactory.Builder(ctx)
-                .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(qualityMbps[q] * 1_000_000).build())
-                .build()
+            DefaultEncoderFactory.Builder(ctx).setRequestedVideoEncoderSettings(vb.build()).build()
         )
     }
     return b
@@ -106,5 +114,12 @@ fun ExportExtras(q: Int, onQ: (Int) -> Unit, ctx: Context, canShare: Boolean, on
         OutlinedButton(onClick = { if (!playLast(ctx)) onNoShare() }, enabled = canShare) { Text("▶ Play last video", fontSize = 12.sp) }
         OutlinedButton(onClick = { openFolder(ctx) }) { Text("📁 Open folder", fontSize = 12.sp) }
     }
+    var turbo by remember { mutableStateOf(ctx.getSharedPreferences("cutkaro", Context.MODE_PRIVATE).getBoolean("turbo", true)) }
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Switch(checked = turbo, onCheckedChange = { turbo = it; ctx.getSharedPreferences("cutkaro", Context.MODE_PRIVATE).edit().putBoolean("turbo", it).apply() })
+        Spacer(Modifier.width(8.dp))
+        Text(if (turbo) "⚡ Turbo encoder: ON (faster export)" else "⚡ Turbo encoder: off", fontSize = 12.sp)
+    }
+    Text("If an export ever fails or looks wrong, switch Turbo off and try again.", fontSize = 11.sp)
     OutlinedButton(onClick = { if (!shareLast(ctx)) onNoShare() }, enabled = canShare) { Text("📤 Share the last video (WhatsApp / YouTube…)", fontSize = 12.sp) }
 }
