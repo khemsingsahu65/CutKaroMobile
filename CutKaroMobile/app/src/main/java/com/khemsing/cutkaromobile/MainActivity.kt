@@ -1735,6 +1735,7 @@ fun ToolBtn(icon: String, label: String, on: Boolean, onClick: () -> Unit) {
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun Editor(speak: (String) -> Unit) {
     val ctx = LocalContext.current
@@ -1781,6 +1782,7 @@ fun Editor(speak: (String) -> Unit) {
     var hist by remember { mutableStateOf(listOf(Snap(clips, titles, pics))) }
     var redoStack by remember { mutableStateOf(listOf<Snap>()) }
     var cat by remember { mutableStateOf("") }
+    var menuOpen by remember { mutableStateOf(false) }
     var silSel by remember { mutableStateOf(1) }
     var silBusy by remember { mutableStateOf(false) }
     var voicePitchSel by remember { mutableStateOf(2) }
@@ -2481,6 +2483,29 @@ fun Editor(speak: (String) -> Unit) {
         exporting = true; progress = 0f; status = "Exporting…"
         scope.launch {
             try {
+                val instantOn = ctx.getSharedPreferences("cutkaro", Context.MODE_PRIVATE).getBoolean("instant", true)
+                val plainJoin = stage == 0 && instantOn && expQ == 0 && expRes == 0 && fmtSel == 0 && bgSel == 0 && lookSel == 0 && !chromaOn &&
+                    titles.isEmpty() && pics.isEmpty() && pips.isEmpty() && decoLetter == 0 && decoVig == 0 && decoBorder == 0 &&
+                    !(tick.on && tick.text.isNotBlank()) && transSel == 0 && transMix == 0 && fadeInSel == 0 && fadeOutSel == 0 &&
+                    music == null && voice == null && sfxFile == null &&
+                    clips.all { it.speed == 1f && it.vol == 1f && !it.mute && it.zoom == 1f && it.rot == 0 && !it.flip && it.mask == 0 && it.look == 0 && it.startMs == 0L && it.endMs >= it.durMs - 100L }
+                if (plainJoin) {
+                    status = "⚡ Instant export: joining clips without re-encoding…"
+                    val outI = File(ctx.cacheDir, "cutkaro_out.mp4").also { it.delete() }
+                    val uris = clips.map { it.uri }
+                    val okI = withContext(Dispatchers.IO) { try { FastConcat.run(ctx, uris, outI) { progress = it } } catch (e: Throwable) { false } }
+                    if (okI) {
+                        exporting = false
+                        val saved = saveToMovies(ctx, outI)
+                        shareTick++
+                        status = if (saved) "Done! Saved in Movies/CutKaro (⚡ instant export, no re-encode)" else "Could not save"
+                        if (saved) { doneDlg = true; playLast(ctx) }
+                        speak("Khemsing Sahu ji, your video has been exported")
+                        return@launch
+                    }
+                    status = "Instant export is not possible for these clips — exporting the normal way…"
+                    progress = 0f
+                }
                 if (stage == 0 && pips.isNotEmpty()) {
                     status = "Preparing video-overlay frames…"
                     val capMs = clips.sumOf { lenOf(it) }
@@ -4475,12 +4500,14 @@ fun Editor(speak: (String) -> Unit) {
             Text(status, color = Color(0xFF8BC34A), fontSize = 12.sp, modifier = Modifier.clickable { status = "" }.padding(vertical = 2.dp))
         }
         // ======== नीचे का बटन-पट्टा (PowerDirector जैसा: ऊपर वर्ग, उनके नीचे औज़ार) ========
-        if (cat.isNotEmpty()) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).background(Color(0xFF14142A), RoundedCornerShape(12.dp)),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+        if (cat.isNotEmpty() && menuOpen) {
+            // PowerDirector style: the tools of the chosen group open as a floating grid, tap one and it closes
+            FlowRow(
+                Modifier.fillMaxWidth().background(Color(0xFF0E2A47), RoundedCornerShape(16.dp)).padding(8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                maxItemsInEachRow = 4
             ) {
-                fun pn(k: String) { panel = if (panel == k) "" else k }
+                fun pn(k: String) { panel = if (panel == k) "" else k; menuOpen = false }
                 when (cat) {
                     "edit" -> {
                         ToolBtn("✂", "Cut", panel == "cut") { pn("cut") }
@@ -4536,7 +4563,7 @@ fun Editor(speak: (String) -> Unit) {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).background(Color(0xFF1B1B2F), RoundedCornerShape(12.dp)),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            fun ct(k: String) { cat = if (cat == k) "" else k; panel = "" }
+            fun ct(k: String) { if (cat == k && menuOpen) { menuOpen = false } else { cat = k; menuOpen = true; panel = "" } }
             ToolBtn("📁", "Project", false) { projDlg = true }
             ToolBtn("✂", "Edit", cat == "edit") { ct("edit") }
             ToolBtn("🖼", "Overlay", cat == "ovl") { ct("ovl") }

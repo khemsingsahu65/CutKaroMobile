@@ -121,5 +121,12 @@ fun ExportExtras(q: Int, onQ: (Int) -> Unit, ctx: Context, canShare: Boolean, on
         Text(if (turbo) "⚡ Turbo encoder: ON (faster export)" else "⚡ Turbo encoder: off", fontSize = 12.sp)
     }
     Text("If an export ever fails or looks wrong, switch Turbo off and try again.", fontSize = 11.sp)
+    var instant by remember { mutableStateOf(ctx.getSharedPreferences("cutkaro", Context.MODE_PRIVATE).getBoolean("instant", true)) }
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Switch(checked = instant, onCheckedChange = { instant = it; ctx.getSharedPreferences("cutkaro", Context.MODE_PRIVATE).edit().putBoolean("instant", it).apply() })
+        Spacer(Modifier.width(8.dp))
+        Text(if (instant) "🚀 Instant export: ON" else "🚀 Instant export: off", fontSize = 12.sp)
+    }
+    Text("When you only join whole clips (no effects, text, music, speed, zoom or quality change) and all clips have the same size, the video is joined in seconds without re-encoding. Otherwise the normal export runs.", fontSize = 11.sp)
     OutlinedButton(onClick = { if (!shareLast(ctx)) onNoShare() }, enabled = canShare) { Text("📤 Share the last video (WhatsApp / YouTube…)", fontSize = 12.sp) }
 }
