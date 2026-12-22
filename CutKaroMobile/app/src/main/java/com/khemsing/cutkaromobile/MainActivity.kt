@@ -2979,13 +2979,23 @@ fun Editor(speak: (String) -> Unit) {
                     update = { root ->
                         val fl = root.tag as AspectRatioFrameLayout
                         fl.resizeMode = if (fmtSel == 0 || (bgSel != 0 && bgFit)) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        // this block runs on EVERY frame (the play position changes). Touch the view only when the look really changed, otherwise the preview stutters.
                         val tv = fl.tag as android.view.TextureView
-                        val cm = android.graphics.ColorMatrix()
-                        lookColorMatrix(lookSel, lookK)?.let { cm.postConcat(it) }
-                        lookColorMatrix(pvLook, pvK)?.let { cm.postConcat(it) }
-                        val pt = android.graphics.Paint()
-                        pt.colorFilter = android.graphics.ColorMatrixColorFilter(cm)
-                        tv.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, pt)
+                        val lk = "$lookSel|$lookK|$pvLook|$pvK"
+                        if (root.getTag(android.R.id.text1) != lk) {
+                            root.setTag(android.R.id.text1, lk)
+                            val m1 = lookColorMatrix(lookSel, lookK)
+                            val m2 = lookColorMatrix(pvLook, pvK)
+                            if (m1 == null && m2 == null) tv.setLayerType(android.view.View.LAYER_TYPE_NONE, null)
+                            else {
+                                val cm = android.graphics.ColorMatrix()
+                                m1?.let { cm.postConcat(it) }
+                                m2?.let { cm.postConcat(it) }
+                                val pt = android.graphics.Paint()
+                                pt.colorFilter = android.graphics.ColorMatrixColorFilter(cm)
+                                tv.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, pt)
+                            }
+                        }
                     },
                     modifier = Modifier.fillMaxSize().graphicsLayer {
                         val z = clips.getOrNull(sel)?.zoom ?: 1f

@@ -89,16 +89,19 @@ object FastConcat {
                 ex.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                 var base = -1L
                 var maxPts = 0L
+                var minPts = Long.MAX_VALUE
                 var prev = -1L
                 var minGap = Long.MAX_VALUE
                 while (true) {
                     val t = ex.sampleTime
                     if (t < 0) break
                     if (base < 0) base = t
+                    if (t < minPts) minPts = t
                     if (t > maxPts) maxPts = t
                     ex.advance()
                 }
                 if (base < 0) return false
+                base = minOf(base, minPts)
                 val fr = intOf(ex.getTrackFormat(o.v), MediaFormat.KEY_FRAME_RATE, 30).coerceIn(5, 120)
                 val frameUs = 1_000_000L / fr
                 val clipLen = (maxPts - base) + frameUs
