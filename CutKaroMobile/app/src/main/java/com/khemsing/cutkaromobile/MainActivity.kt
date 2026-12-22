@@ -2982,8 +2982,8 @@ fun Editor(speak: (String) -> Unit) {
                         // this block runs on EVERY frame (the play position changes). Touch the view only when the look really changed, otherwise the preview stutters.
                         val tv = fl.tag as android.view.TextureView
                         val lk = "$lookSel|$lookK|$pvLook|$pvK"
-                        if (root.getTag(android.R.id.text1) != lk) {
-                            root.setTag(android.R.id.text1, lk)
+                        if (tv.tag != lk) {
+                            tv.tag = lk
                             val m1 = lookColorMatrix(lookSel, lookK)
                             val m2 = lookColorMatrix(pvLook, pvK)
                             if (m1 == null && m2 == null) tv.setLayerType(android.view.View.LAYER_TYPE_NONE, null)
