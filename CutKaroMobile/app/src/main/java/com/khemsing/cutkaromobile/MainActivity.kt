@@ -1879,6 +1879,18 @@ fun Editor(speak: (String) -> Unit) {
     val scroll = rememberScrollState()
 
     val player = remember { ExoPlayer.Builder(ctx).build() }
+    var studio by remember { mutableStateOf(studioFromJson(ctx.getSharedPreferences("cutkaro", 0).getString("studio", null))) }
+    val studioPv = remember { StudioPreview() }
+    DisposableEffect(Unit) {
+        val l = object : Player.Listener { override fun onAudioSessionIdChanged(audioSessionId: Int) { studioPv.attach(audioSessionId) } }
+        player.addListener(l)
+        studioPv.attach(player.audioSessionId)
+        onDispose { player.removeListener(l); studioPv.release() }
+    }
+    LaunchedEffect(studio) {
+        studioPv.apply(studio)
+        try { ctx.getSharedPreferences("cutkaro", 0).edit().putString("studio", studioToJson(studio)).apply() } catch (e: Throwable) {}
+    }
     var effUsed by remember { mutableStateOf(false) }
     var effDiag by remember { mutableStateOf("") }
     LaunchedEffect(chromaOn, chromaKeySel, chromaSim, bgSel, lookSel, lookK, pvLook, pvK) {
@@ -2541,7 +2553,7 @@ fun Editor(speak: (String) -> Unit) {
         scope.launch {
             try {
                 val instantOn = ctx.getSharedPreferences("cutkaro", Context.MODE_PRIVATE).getBoolean("instant", true)
-                val plainJoin = stage == 0 && instantOn && expQ == 0 && expRes == 0 && fmtSel == 0 && bgSel == 0 && lookSel == 0 && !chromaOn &&
+                val plainJoin = stage == 0 && !studio.on && instantOn && expQ == 0 && expRes == 0 && fmtSel == 0 && bgSel == 0 && lookSel == 0 && !chromaOn &&
                     titles.isEmpty() && pics.isEmpty() && pips.isEmpty() && decoLetter == 0 && decoVig == 0 && decoBorder == 0 &&
                     !(tick.on && tick.text.isNotBlank()) && transSel == 0 && transMix == 0 && fadeInSel == 0 && fadeOutSel == 0 &&
                     music == null && voice == null && sfxFile == null &&
@@ -2694,7 +2706,7 @@ fun Editor(speak: (String) -> Unit) {
                 if ((transSel > 0 || transMix > 0) && clips.size > 1) ovs.add(TransMixOverlay(clipBoundaries(clips), if (transMix == 0) List(clips.size - 1) { transSel } else mixKinds(clips.size - 1, transMix, transSeed)))
                 if (fadeInSel > 0 || fadeOutSel > 0) ovs.add(FadeOverlay(totalMs, fadeMs[fadeInSel], fadeMs[fadeOutSel]))
                 if (stage < 3 && ovs.isNotEmpty()) vfx.add(OverlayEffect(ImmutableList.copyOf(ovs)))
-                val compB = Composition.Builder(seqs).setEffects(Effects(listOf<AudioProcessor>(), vfx))
+                val compB = Composition.Builder(seqs).setEffects(Effects(if (studio.on && stage <= 1) listOf<AudioProcessor>(StudioAudioProcessor(studio)) else listOf<AudioProcessor>(), vfx))
                 forceAudioTrackOn(compB)
                 val comp = compB.build()
                 val out = File(ctx.cacheDir, "cutkaro_out.mp4").also { it.delete() }
@@ -3803,6 +3815,7 @@ fun Editor(speak: (String) -> Unit) {
                             }
                         }
                     }
+                    "studio" -> Part { StudioPanel(studio) { studio = it } }
                     "beat" -> Part {
                         Text("🥁 Beat Sync: cut clips on the music beat", style = MaterialTheme.typography.titleSmall)
                         Text("First add music in 🎵 Music/Voice. This finds the beat of your music and trims every clip so each cut falls exactly on a beat. Music plays from the start of the video.", fontSize = 11.sp)
@@ -4633,6 +4646,7 @@ fun Editor(speak: (String) -> Unit) {
                         ToolBtn("🎧", "Studio", panel == "astu") { pn("astu") }
                         ToolBtn("🔊", "Sound FX", panel == "sfx") { pn("sfx") }
                         ToolBtn("🗣", "Text→Speech", panel == "tts") { pn("tts") }
+                        ToolBtn("🎚", "Master Sound", panel == "studio") { pn("studio") }
                         ToolBtn("🥁", "Beat Sync", panel == "beat") { pn("beat") }
                     }
                     "ai" -> {
