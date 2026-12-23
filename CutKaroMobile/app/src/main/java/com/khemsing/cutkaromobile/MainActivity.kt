@@ -1972,6 +1972,45 @@ fun Editor(speak: (String) -> Unit) {
     }
     var folderVids by remember { mutableStateOf<List<FolderVideo>?>(null) }
     var addMenu by remember { mutableStateOf(false) }
+    // ＋ at the yellow line: insert anywhere, not only at the end
+    var insAt by remember { mutableStateOf(0L) }
+    var insMenu by remember { mutableStateOf(false) }
+    val insertPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uris.forEach { keepAccess(ctx, it) }
+        if (uris.isNotEmpty()) {
+            status = "Adding ${uris.size} videos at the yellow line…"
+            val at = insAt
+            scope.launch {
+                val add = withContext(Dispatchers.IO) {
+                    uris.map { Pair(it, nameOf(ctx, it)) }
+                        .sortedWith { x, y -> natCompare(x.second, y.second) }
+                        .map { Clip(it.first, it.second, durOf(ctx, it.first)) }
+                        .filter { it.durMs > 0 }
+                }
+                if (add.isEmpty()) { status = "Could not read those videos"; return@launch }
+                val cur = clips
+                val l = cur.toMutableList()
+                val total = cur.sumOf { lenOf(it) }
+                if (cur.isEmpty() || at >= total - 100L) {
+                    l.addAll(add)
+                } else {
+                    var acc = 0L; var i = 0
+                    while (i < cur.size - 1 && at >= acc + lenOf(cur[i])) { acc += lenOf(cur[i]); i++ }
+                    val c = cur[i]; val off = at - acc
+                    if (off < 150L) l.addAll(i, add)
+                    else if (off > lenOf(c) - 150L) l.addAll(i + 1, add)
+                    else {
+                        val cut = c.startMs + (off * c.speed).toLong()
+                        l[i] = c.copy(endMs = cut)
+                        l.addAll(i + 1, add)
+                        l.add(i + 1 + add.size, c.copy(startMs = cut))
+                    }
+                }
+                clips = l
+                status = "${add.size} video(s) inserted at the yellow line ✅"
+            }
+        }
+    }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) folderVids = listFolderVideos(ctx, tree)
     }
@@ -2281,6 +2320,24 @@ fun Editor(speak: (String) -> Unit) {
         player.pause()
         capLive = ""
         status = "Captions added to the timeline ✓"
+    }
+    if (insMenu) {
+        AlertDialog(
+            onDismissRequest = { insMenu = false },
+            title = { Text("Add at the yellow line (${fmt(insAt)})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { insMenu = false; insertPicker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🎬 Video here") }
+                    Button(onClick = { insMenu = false; picPicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🖼 Photo / logo here") }
+                    Button(onClick = { insMenu = false; panel = "title"; cat = "" }, modifier = Modifier.fillMaxWidth()) { Text("🅣 Text here") }
+                    Button(onClick = { insMenu = false; panel = "stk"; cat = "" }, modifier = Modifier.fillMaxWidth()) { Text("😀 Sticker here") }
+                    Button(onClick = { insMenu = false; musicPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🎵 Music") }
+                    OutlinedButton(onClick = { insMenu = false; panel = "add"; cat = "" }, modifier = Modifier.fillMaxWidth()) { Text("More…") }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { OutlinedButton(onClick = { insMenu = false }) { Text("Cancel") } }
+        )
     }
     val capPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) startCap() else status = "Allow the mic permission, then captions can be made"
@@ -2908,11 +2965,15 @@ fun Editor(speak: (String) -> Unit) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp)) {
         // ======== ऊपर का टिका हुआ हिस्सा: नाम, preview, play, timeline ========
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.ic_logo), null, Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)))
-            Spacer(Modifier.width(8.dp))
-            Text("CutKaro", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = { panel = if (panel == "set") "" else "set"; cat = "" }) { Text("⚙", fontSize = 22.sp) }
+        var moreMenu by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF1B1B1F)).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Home = Projects (new / save / open)
+            TextButton(onClick = { projDlg = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Image(painterResource(R.drawable.ic_logo), null, Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)))
+                Spacer(Modifier.width(6.dp))
+                Text("Projects", color = Color.White, fontSize = 13.sp)
+            }
+            Spacer(Modifier.weight(1f))
             TextButton(
                 onClick = {
                     if (hist.size > 1) {
@@ -2923,8 +2984,9 @@ fun Editor(speak: (String) -> Unit) {
                         lockedSel = null; picSel = -1
                     }
                 },
-                enabled = hist.size > 1
-            ) { Text("↶", fontSize = 24.sp) }
+                enabled = hist.size > 1,
+                contentPadding = PaddingValues(horizontal = 8.dp)
+            ) { Text("↶", fontSize = 24.sp, color = if (hist.size > 1) Color.White else Color.Gray) }
             TextButton(
                 onClick = {
                     if (redoStack.isNotEmpty()) {
@@ -2935,11 +2997,21 @@ fun Editor(speak: (String) -> Unit) {
                         lockedSel = null; picSel = -1
                     }
                 },
-                enabled = redoStack.isNotEmpty()
-            ) { Text("↷", fontSize = 24.sp) }
+                enabled = redoStack.isNotEmpty(),
+                contentPadding = PaddingValues(horizontal = 8.dp)
+            ) { Text("↷", fontSize = 24.sp, color = if (redoStack.isNotEmpty()) Color.White else Color.Gray) }
+            Box {
+                TextButton(onClick = { moreMenu = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("⋯", fontSize = 24.sp, color = Color.White) }
+                DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                    DropdownMenuItem(text = { Text("⚙ Settings") }, onClick = { moreMenu = false; panel = if (panel == "set") "" else "set"; cat = "" })
+                    DropdownMenuItem(text = { Text("📁 Projects") }, onClick = { moreMenu = false; projDlg = true })
+                }
+            }
             Button(
                 onClick = { panel = "exp"; cat = "" },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E88E5), contentColor = Color.White)
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E88E5), contentColor = Color.White),
+                shape = RoundedCornerShape(20.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)
             ) { Text("Export") }
         }
         Spacer(Modifier.height(4.dp))
@@ -2964,36 +3036,49 @@ fun Editor(speak: (String) -> Unit) {
                         val root = android.widget.FrameLayout(c)
                         val fl = AspectRatioFrameLayout(c)
                         val tv = android.view.TextureView(c)
+                        val sv = android.view.SurfaceView(c)
+                        // SurfaceView = smooth (video does not wait for the app UI). TextureView only while a Color look is active.
+                        fl.addView(sv, android.widget.FrameLayout.LayoutParams(-1, -1))
                         fl.addView(tv, android.widget.FrameLayout.LayoutParams(-1, -1))
+                        tv.visibility = android.view.View.GONE
                         root.addView(fl, android.widget.FrameLayout.LayoutParams(-1, -1, android.view.Gravity.CENTER))
-                        player.setVideoTextureView(tv)
+                        player.setVideoSurfaceView(sv)
                         player.addListener(object : Player.Listener {
                             override fun onVideoSizeChanged(vs: androidx.media3.common.VideoSize) {
                                 if (vs.height > 0 && vs.width > 0) fl.setAspectRatio(vs.width * vs.pixelWidthHeightRatio / vs.height)
                             }
                         })
                         root.tag = fl
-                        fl.tag = tv
+                        fl.tag = Pair(sv, tv)
                         root
                     },
                     update = { root ->
                         val fl = root.tag as AspectRatioFrameLayout
                         fl.resizeMode = if (fmtSel == 0 || (bgSel != 0 && bgFit)) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         // this block runs on EVERY frame (the play position changes). Touch the view only when the look really changed, otherwise the preview stutters.
-                        val tv = fl.tag as android.view.TextureView
+                        val pr = fl.tag as Pair<*, *>
+                        val sv = pr.first as android.view.SurfaceView
+                        val tv = pr.second as android.view.TextureView
                         val lk = "$lookSel|$lookK|$pvLook|$pvK"
                         if (tv.tag != lk) {
                             tv.tag = lk
                             val m1 = lookColorMatrix(lookSel, lookK)
                             val m2 = lookColorMatrix(pvLook, pvK)
-                            if (m1 == null && m2 == null) tv.setLayerType(android.view.View.LAYER_TYPE_NONE, null)
-                            else {
+                            if (m1 == null && m2 == null) {
+                                tv.setLayerType(android.view.View.LAYER_TYPE_NONE, null)
+                                tv.visibility = android.view.View.GONE
+                                sv.visibility = android.view.View.VISIBLE
+                                player.setVideoSurfaceView(sv)
+                            } else {
                                 val cm = android.graphics.ColorMatrix()
                                 m1?.let { cm.postConcat(it) }
                                 m2?.let { cm.postConcat(it) }
                                 val pt = android.graphics.Paint()
                                 pt.colorFilter = android.graphics.ColorMatrixColorFilter(cm)
                                 tv.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, pt)
+                                sv.visibility = android.view.View.GONE
+                                tv.visibility = android.view.View.VISIBLE
+                                player.setVideoTextureView(tv)
                             }
                         }
                     },
@@ -3448,6 +3533,11 @@ fun Editor(speak: (String) -> Unit) {
                 if (sfxList.isNotEmpty()) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🔊", fontSize = 14.sp) }
             }
             Box(Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color(0xFFFFEB3B)))
+            Box(
+                Modifier.align(Alignment.TopCenter).size(30.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xFFFFEB3B))
+                    .clickable { player.pause(); insAt = posNow; insMenu = true },
+                contentAlignment = Alignment.Center
+            ) { Text("＋", fontSize = 20.sp, color = Color.Black) }
         }
         }
 

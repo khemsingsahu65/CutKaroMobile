@@ -18,9 +18,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlaySettings
 
-val transNames = listOf("None", "⚫ Black dip (short)", "⚫ Black dip (long)", "⚪ White flash (fast)", "⚪ White flash (slow)", "🎭 Curtain", "◉ Iris circle", "▥ Blinds", "▶ Wipe", "🌓 Diagonal wipe")
-val transHalfMs = longArrayOf(0L, 250L, 600L, 150L, 450L, 500L, 650L, 600L, 500L, 550L)
-val transColors = intArrayOf(0, 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt())
+val transNames = listOf("None", "⚫ Black dip (short)", "⚫ Black dip (long)", "⚪ White flash (fast)", "⚪ White flash (slow)", "🎭 Curtain", "◉ Iris circle", "▥ Blinds", "▶ Wipe", "🌓 Diagonal wipe", "⚡ Quick fade (smooth cut)", "💥 Flash burst", "🕐 Clock wipe", "⭕ Circle grow", "↕ Split open", "⚪ Quick white fade")
+val transHalfMs = longArrayOf(0L, 250L, 600L, 150L, 450L, 500L, 650L, 600L, 500L, 550L, 120L, 300L, 550L, 500L, 500L, 140L)
+val transColors = intArrayOf(0, 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFF000000.toInt(), 0xFFFFFFFF.toInt())
 
 /** clips के जोड़ (cut points) का समय, ms में */
 fun clipBoundaries(clips: List<Clip>): List<Long> {
@@ -67,6 +67,19 @@ fun drawTransShape(cv: Canvas, w: Float, h: Float, kind: Int, c: Float, color: I
             path.lineTo(0f, d.coerceAtMost(h)); path.close()
             cv.drawPath(path, pt)
         }
+        10, 15 -> { pt.alpha = (c.coerceIn(0f, 1f) * 255).toInt(); cv.drawRect(0f, 0f, w, h, pt) }
+        11 -> {
+            val r = (c.coerceIn(0.02f, 1f)) * kotlin.math.hypot(w, h) * 0.8f
+            pt.shader = android.graphics.RadialGradient(w / 2f, h / 2f, r, intArrayOf(color, color, color and 0x00FFFFFF), floatArrayOf(0f, 0.45f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            pt.alpha = (minOf(1f, c * 1.6f) * 255).toInt()
+            cv.drawRect(0f, 0f, w, h, pt)
+        }
+        12 -> {
+            val rr = kotlin.math.hypot(w, h) / 2f
+            cv.drawArc(android.graphics.RectF(w / 2f - rr, h / 2f - rr, w / 2f + rr, h / 2f + rr), -90f, 360f * c.coerceIn(0f, 1f), true, pt)
+        }
+        13 -> cv.drawCircle(w / 2f, h / 2f, c.coerceIn(0f, 1f) * kotlin.math.hypot(w, h) / 2f, pt)
+        14 -> { cv.drawRect(0f, 0f, w, h / 2f * c, pt); cv.drawRect(0f, h - h / 2f * c, w, h, pt) }
     }
 }
 
@@ -128,13 +141,13 @@ val transMixNames = listOf("Same for all", "🔁 Different each (in order)", "�
 /** One effect number (1..9) for every join between clips. Same list is used by the preview and the export. */
 fun mixKinds(joins: Int, mode: Int, seed: Int): List<Int> {
     if (joins <= 0) return emptyList()
-    if (mode == 1) return List(joins) { (it % 9) + 1 }
+    if (mode == 1) return List(joins) { (it % (transNames.size - 1)) + 1 }
     val rnd = java.util.Random(seed.toLong() * 7919L + joins)
     val out = ArrayList<Int>()
     var last = 0
     for (i in 0 until joins) {
-        var k = rnd.nextInt(9) + 1
-        if (k == last) k = (k % 9) + 1
+        var k = rnd.nextInt(transNames.size - 1) + 1
+        if (k == last) k = (k % (transNames.size - 1)) + 1
         out.add(k); last = k
     }
     return out
@@ -192,7 +205,7 @@ class TransMixOverlay(private val bounds: List<Long>, private val kinds: List<In
 @Composable
 fun TransPanel(sel: Int, clipCount: Int, mix: Int, onMix: (Int) -> Unit, onShuffle: () -> Unit, onSel: (Int) -> Unit) {
     Text("🎞 Transition (where two clips join)", style = MaterialTheme.typography.titleSmall)
-    Text("Where one clip ends and the next begins there is no sudden jump — dip to black/white, curtain, iris circle, blinds or wipe. Shown in the preview and in the export.", fontSize = 11.sp)
+    Text("Where one clip ends and the next begins there is no sudden jump — quick fade, dip to black/white, flash burst, curtain, iris, clock wipe, circle grow, split, blinds or wipe. Shown in the preview and in the export.", fontSize = 11.sp)
     Spacer(Modifier.height(6.dp))
     Text("How to use it", fontSize = 12.sp)
     ChipRow(transMixNames, mix, onMix)
