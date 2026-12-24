@@ -2807,15 +2807,17 @@ fun Editor(speak: (String) -> Unit) {
         AlertDialog(
             onDismissRequest = { doneDlg = false },
             title = { Text("✅ Video is ready!") },
-            text = { Text("Saved in Movies/CutKaro. Tap Play to watch it, or Open folder to see it." + (if (pips.isNotEmpty()) "\n\nPiP report: calls=${PipDiag.calls}  active=${PipDiag.active}  drawn=${PipDiag.drawn}\n${PipDiag.err.take(200)}" else "")) },
-            confirmButton = { Button(onClick = { playLast(ctx) }) { Text("▶ Play") } },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { shareLast(ctx) }) { Text("📤 Share") }
-                    OutlinedButton(onClick = { openFolder(ctx) }) { Text("📁 Folder") }
-                    OutlinedButton(onClick = { doneDlg = false }) { Text("OK") }
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Saved in Movies/CutKaro. Tap Play to watch it, or Open folder to see it." + (if (pips.isNotEmpty()) "\n\nPiP report: calls=${PipDiag.calls}  active=${PipDiag.active}  drawn=${PipDiag.drawn}\n${PipDiag.err.take(200)}" else ""))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { shareLast(ctx) }) { Text("📤 Share", maxLines = 1, softWrap = false) }
+                        OutlinedButton(onClick = { openFolder(ctx) }) { Text("📁 Folder", maxLines = 1, softWrap = false) }
+                    }
                 }
-            }
+            },
+            confirmButton = { Button(onClick = { playLast(ctx) }) { Text("▶ Play", maxLines = 1, softWrap = false) } },
+            dismissButton = { OutlinedButton(onClick = { doneDlg = false }) { Text("OK", maxLines = 1, softWrap = false) } }
         )
     }
     crashTxt?.let { ct ->
