@@ -210,7 +210,12 @@ fun aspectOf(ctx: Context, uri: Uri): Float = try {
 
 fun fmt(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
 
-val thumbCache = ConcurrentHashMap<String, Bitmap>()
+/** Small picture cache with a size limit (about 1/10 of the memory the app may use). Old pictures are dropped automatically, so the app never runs out of memory. */
+val thumbCache = object : android.util.LruCache<String, Bitmap>(
+    (Runtime.getRuntime().maxMemory() / 10L).coerceIn(8L * 1024 * 1024, 48L * 1024 * 1024).toInt()
+) {
+    override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+}
 val thumbGate = kotlinx.coroutines.sync.Semaphore(3)
 
 fun loadThumb(ctx: Context, uri: Uri, atMs: Long): Bitmap? = try {
@@ -221,9 +226,11 @@ fun loadThumb(ctx: Context, uri: Uri, atMs: Long): Bitmap? = try {
     if (f == null) null else {
         val w = 160
         val h = (f.height * w / f.width.toFloat()).toInt().coerceAtLeast(1)
-        Bitmap.createScaledBitmap(f, w, h, true)
+        val sm = Bitmap.createScaledBitmap(f, w, h, true)
+        if (sm !== f) f.recycle()
+        sm
     }
-} catch (e: Exception) { null }
+} catch (e: Throwable) { null }
 
 fun decodeBitmap(ctx: Context, uri: Uri, maxDim: Int): Bitmap? = try {
     val o = BitmapFactory.Options()
@@ -242,7 +249,7 @@ fun Thumb(uri: Uri, atMs: Long, modifier: Modifier) {
     val key = uri.toString() + "@" + (atMs / 1000)
     val bmp by produceState<Bitmap?>(thumbCache[key], key) {
         if (value == null) {
-            value = withContext(Dispatchers.IO) { thumbGate.withPermit { loadThumb(ctx, uri, atMs) } }?.also { thumbCache[key] = it }
+            value = withContext(Dispatchers.IO) { thumbGate.withPermit { loadThumb(ctx, uri, atMs) } }?.also { thumbCache.put(key, it) }
         }
     }
     val b = bmp
@@ -1706,6 +1713,12 @@ class MainActivity : ComponentActivity() {
     }
     private fun speak(t: String) { tts?.speak(t, TextToSpeech.QUEUE_FLUSH, null, "done") }
     override fun onDestroy() { tts?.shutdown(); super.onDestroy() }
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // phone is low on memory: free the picture cache first so the app is not killed
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) thumbCache.evictAll()
+    }
+    override fun onLowMemory() { thumbCache.evictAll(); super.onLowMemory() }
 }
 
 private const val DP_PER_SEC = 30f
