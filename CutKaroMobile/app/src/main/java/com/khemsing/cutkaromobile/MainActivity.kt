@@ -1999,12 +1999,12 @@ fun Editor(speak: (String) -> Unit) {
     var addMenu by remember { mutableStateOf(false) }
     // ＋ at the yellow line: insert anywhere, not only at the end
     var insAt by remember { mutableStateOf(0L) }
+    var insIdx by remember { mutableIntStateOf(0) }
     var insMenu by remember { mutableStateOf(false) }
     val insertPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uris.forEach { keepAccess(ctx, it) }
         if (uris.isNotEmpty()) {
-            status = "Adding ${uris.size} videos at the yellow line…"
-            val at = insAt
+            status = "Adding ${uris.size} videos…"
             scope.launch {
                 val add = withContext(Dispatchers.IO) {
                     uris.map { Pair(it, nameOf(ctx, it)) }
@@ -2013,26 +2013,13 @@ fun Editor(speak: (String) -> Unit) {
                         .filter { it.durMs > 0 }
                 }
                 if (add.isEmpty()) { status = "Could not read those videos"; return@launch }
+                // never cut a clip: the new videos go AFTER the whole clip that the yellow line is in
                 val cur = clips
                 val l = cur.toMutableList()
-                val total = cur.sumOf { lenOf(it) }
-                if (cur.isEmpty() || at >= total - 100L) {
-                    l.addAll(add)
-                } else {
-                    var acc = 0L; var i = 0
-                    while (i < cur.size - 1 && at >= acc + lenOf(cur[i])) { acc += lenOf(cur[i]); i++ }
-                    val c = cur[i]; val off = at - acc
-                    if (off < 150L) l.addAll(i, add)
-                    else if (off > lenOf(c) - 150L) l.addAll(i + 1, add)
-                    else {
-                        val cut = c.startMs + (off * c.speed).toLong()
-                        l[i] = c.copy(endMs = cut)
-                        l.addAll(i + 1, add)
-                        l.add(i + 1 + add.size, c.copy(startMs = cut))
-                    }
-                }
+                val idx = insIdx.coerceIn(0, cur.size)
+                l.addAll(idx, add)
                 clips = l
-                status = "${add.size} video(s) inserted at the yellow line ✅"
+                status = "${add.size} video(s) added as clip ${insIdx + 1}${if (add.size > 1) "…" else ""} ✅"
             }
         }
     }
@@ -2349,10 +2336,10 @@ fun Editor(speak: (String) -> Unit) {
     if (insMenu) {
         AlertDialog(
             onDismissRequest = { insMenu = false },
-            title = { Text("Add at the yellow line (${fmt(insAt)})") },
+            title = { Text("Add here (${fmt(insAt)})") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { insMenu = false; insertPicker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🎬 Video here") }
+                    Button(onClick = { insMenu = false; insertPicker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (clips.isEmpty()) "🎬 Video" else "🎬 Video — after clip $insIdx") }
                     Button(onClick = { insMenu = false; picPicker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🖼 Photo / logo here") }
                     Button(onClick = { insMenu = false; panel = "title"; cat = "" }, modifier = Modifier.fillMaxWidth()) { Text("🅣 Text here") }
                     Button(onClick = { insMenu = false; panel = "stk"; cat = "" }, modifier = Modifier.fillMaxWidth()) { Text("😀 Sticker here") }
@@ -3553,7 +3540,16 @@ fun Editor(speak: (String) -> Unit) {
             Box(Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color(0xFFFFEB3B)))
             Box(
                 Modifier.align(Alignment.TopCenter).size(30.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xFFFFEB3B))
-                    .clickable { player.pause(); insAt = posNow; insMenu = true },
+                    .clickable {
+                        player.pause(); insAt = posNow
+                        // which clip is the yellow line in? the new video goes right after that whole clip
+                        val ci = if (clips.isEmpty()) -1 else (lockedSel?.takeIf { it in clips.indices } ?: idxAt(posNow))
+                        insIdx = if (ci < 0) 0 else {
+                            val off = posNow - startIn(clips, ci)
+                            if (ci > 0 && off < 150L) ci else ci + 1
+                        }
+                        insMenu = true
+                    },
                 contentAlignment = Alignment.Center
             ) { Text("＋", fontSize = 20.sp, color = Color.Black) }
         }
