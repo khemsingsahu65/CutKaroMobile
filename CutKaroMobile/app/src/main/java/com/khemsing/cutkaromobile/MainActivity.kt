@@ -1765,6 +1765,8 @@ fun Editor(speak: (String) -> Unit) {
     var picSel by remember { mutableIntStateOf(if (saved?.pics?.isNotEmpty() == true) 0 else -1) }
     var status by remember { mutableStateOf("") }
     var exporting by remember { mutableStateOf(false) }
+    var exportOpen by remember { mutableStateOf(false) }
+    var exportName by remember { mutableStateOf("") }
     val trHolder = remember { arrayOfNulls<Transformer>(1) }
     var doneDlg by remember { mutableStateOf(false) }
     var pipReport by remember { mutableStateOf("") }
@@ -2024,7 +2026,10 @@ fun Editor(speak: (String) -> Unit) {
         }
     }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-        if (tree != null) folderVids = listFolderVideos(ctx, tree)
+        if (tree != null) {
+            folderVids = listFolderVideos(ctx, tree)
+            try { ctx.getSharedPreferences("cutkaro", 0).edit().putString("lastTree", tree.toString()).apply() } catch (e: Throwable) {}
+        }
     }
     folderVids?.let { fv ->
         FolderVideoDialog(fv, { sel ->
@@ -2045,8 +2050,16 @@ fun Editor(speak: (String) -> Unit) {
             title = { Text("Add videos") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { addMenu = false; picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🎬 Pick videos one by one") }
-                    Button(onClick = { addMenu = false; folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("📁 Whole folder (Select all)") }
+                    Button(onClick = { addMenu = false; picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("🎬 Pick videos (phone gallery)") }
+                    val lastTree = try { ctx.getSharedPreferences("cutkaro", 0).getString("lastTree", null) } catch (e: Throwable) { null }
+                    if (lastTree != null) Button(onClick = {
+                        addMenu = false
+                        scope.launch {
+                            val l = withContext(Dispatchers.IO) { try { listFolderVideos(ctx, Uri.parse(lastTree)) } catch (e: Throwable) { emptyList() } }
+                            if (l.isEmpty()) folderPicker.launch(null) else folderVids = l
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("📁 Same folder as last time (1, 2, 3… in order)") }
+                    Button(onClick = { addMenu = false; folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("📁 Choose a folder (list in 1, 2, 3… order)") }
                 }
             },
             confirmButton = {},
@@ -2565,7 +2578,7 @@ fun Editor(speak: (String) -> Unit) {
                     val okI = withContext(Dispatchers.IO) { try { FastConcat.run(ctx, uris, outI) { progress = it } } catch (e: Throwable) { false } }
                     if (okI) {
                         exporting = false
-                        val saved = saveToMovies(ctx, outI)
+                        val saved = saveToMovies(ctx, outI, exportName); if (saved) exportName = ""
                         shareTick++
                         status = if (saved) "Done! Saved in Movies/CutKaro (⚡ instant export, no re-encode)" else "Could not save"
                         if (saved) { doneDlg = true; playLast(ctx) }
@@ -2713,7 +2726,7 @@ fun Editor(speak: (String) -> Unit) {
                 val tr = transformerBuilder(ctx, expQ).addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         exporting = false
-                        val ok = saveToMovies(ctx, out)
+                        val ok = saveToMovies(ctx, out, exportName); if (ok) exportName = ""
                         shareTick++
                         pipReport = pipReport + if (pips.isNotEmpty()) "\nDONE stage $stage: calls=${PipDiag.calls} active=${PipDiag.active} drawn=${PipDiag.drawn} ${PipDiag.err.take(160)}" else ""
                         val pipInfo = if (pips.isNotEmpty()) " [PiP calls=${PipDiag.calls} active=${PipDiag.active} drawn=${PipDiag.drawn} ${PipDiag.err.take(90)}]" else ""
@@ -2789,6 +2802,49 @@ fun Editor(speak: (String) -> Unit) {
             },
             confirmButton = { OutlinedButton(onClick = { cancelExport() }) { Text("✖ Cancel") } }
         )
+    }
+    if (exportOpen) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { exportOpen = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+        ) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { exportOpen = false }) { Text("← Back", fontSize = 16.sp) }
+                        Spacer(Modifier.weight(1f))
+                        Text("⬇ Export video", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.width(72.dp))
+                    }
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("📝 Video name", style = MaterialTheme.typography.titleSmall)
+                        OutlinedTextField(
+                            value = exportName, onValueChange = { exportName = it.take(80) }, singleLine = true,
+                            placeholder = { Text("Type a name (empty = CutKaro_date-number)") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("Will be saved as: ${cleanVideoName(exportName).ifEmpty { "CutKaro_…" }}.mp4  →  Movies/CutKaro", fontSize = 12.sp)
+                        Text("🎞 ${clips.size} clips • ${fmt(totalMs)} • Size: ${formats[fmtSel]} • Color: ${looks[lookSel]} • Titles: ${titles.size} • Photos: ${pics.size}" +
+                            (if (music != null) " • Music ✓" else "") + (if (studio.on) " • Master Sound ✓" else ""), fontSize = 12.sp)
+                        Button(
+                            onClick = { exportOpen = false; doExport() },
+                            enabled = clips.isNotEmpty() && !exporting,
+                            modifier = Modifier.fillMaxWidth().height(52.dp)
+                        ) { Text(if (exporting) "Exporting…" else "⬇ Make video (Export)", fontSize = 16.sp) }
+                        if (clips.isEmpty()) Text("Add a video first.", fontSize = 12.sp)
+                        if (exporting) {
+                            OutlinedButton(onClick = { cancelExport() }, modifier = Modifier.fillMaxWidth()) { Text("✖ Cancel export") }
+                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        }
+                        Text("After it is made, the video will be in Movies/CutKaro and a voice will announce it.", fontSize = 11.sp)
+                        if (pipReport.isNotEmpty()) Text(pipReport, fontSize = 12.sp, color = Color(0xFFFFEB3B))
+                        ExportExtras(expQ, { expQ = it; prefs.edit().putInt("expQ", it).apply() }, ctx, shareTick >= 0 && lastSavedUri != null, { status = "First export a video" })
+                        Spacer(Modifier.height(24.dp))
+                    }
+                }
+            }
+        }
     }
     if (doneDlg) {
         AlertDialog(
@@ -3013,7 +3069,7 @@ fun Editor(speak: (String) -> Unit) {
             }
             Spacer(Modifier.width(4.dp))
             Button(
-                onClick = { panel = "exp"; cat = "" },
+                onClick = { exportOpen = true; menuOpen = false },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E88E5), contentColor = Color.White),
                 shape = RoundedCornerShape(20.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
@@ -4592,20 +4648,7 @@ fun Editor(speak: (String) -> Unit) {
                         Spacer(Modifier.height(4.dp))
                         Text("If it looks wrong, press ↶ above to undo. Titles and photos keep their timing, so do this first and add titles / captions afterwards.", fontSize = 11.sp)
                     }
-                    "exp" -> Part {
-                        Text("⬇ Export", style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(6.dp))
-                        Button(onClick = { doExport() }, enabled = clips.isNotEmpty() && !exporting, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (exporting) "Exporting…" else "⬇ Make video (Export)")
-                        }
-                        if (exporting) OutlinedButton(onClick = { cancelExport() }, modifier = Modifier.fillMaxWidth()) { Text("✖ Cancel export") }
-                        if (exporting) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
-                        Text("After it is made, the video will be in Movies/CutKaro and a voice will announce it.", fontSize = 11.sp)
-                        if (pipReport.isNotEmpty()) Text(pipReport, fontSize = 12.sp, color = Color(0xFFFFEB3B))
-                        ExportExtras(expQ, { expQ = it; prefs.edit().putInt("expQ", it).apply() }, ctx, shareTick >= 0 && lastSavedUri != null, { status = "First export a video" })
-                        Text("Size: ${formats[fmtSel]} • Color: ${looks[lookSel]} • Titles: ${titles.size} • Photos: ${pics.size}" +
-                            (if (music != null) " • Music ✓" else ""), fontSize = 11.sp)
-                    }
+                    "exp" -> { LaunchedEffect(Unit) { exportOpen = true; panel = "" } }
                     else -> {}
                 }
                 Spacer(Modifier.height(12.dp))
@@ -4691,8 +4734,15 @@ fun Editor(speak: (String) -> Unit) {
     }
 }
 
-fun saveToMovies(ctx: Context, f: File): Boolean = try {
-    val name = "CutKaro_" + System.currentTimeMillis() + ".mp4"
+fun cleanVideoName(s: String): String {
+    var n = s.trim().replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]"), "_").trim().trimEnd('.')
+    if (n.endsWith(".mp4", true)) n = n.dropLast(4).trim()
+    return n.take(80)
+}
+
+fun saveToMovies(ctx: Context, f: File, wanted: String = ""): Boolean = try {
+    val base = cleanVideoName(wanted).ifEmpty { "CutKaro_" + System.currentTimeMillis() }
+    var name = "$base.mp4"
     if (Build.VERSION.SDK_INT >= 29) {
         val v = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
@@ -4704,7 +4754,10 @@ fun saveToMovies(ctx: Context, f: File): Boolean = try {
         lastSavedUri = u
     } else {
         val d = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "CutKaro")
-        d.mkdirs(); f.copyTo(File(d, name), true)
+        d.mkdirs()
+        var k = 1
+        while (File(d, name).exists()) { name = "$base ($k).mp4"; k++ }
+        f.copyTo(File(d, name), true)
     }
     true
 } catch (e: Exception) { false }
