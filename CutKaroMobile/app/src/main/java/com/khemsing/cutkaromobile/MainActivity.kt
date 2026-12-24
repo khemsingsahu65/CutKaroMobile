@@ -2993,51 +2993,42 @@ fun Editor(speak: (String) -> Unit) {
         var moreMenu by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF1B1B1F)).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             // Home = Projects (new / save / open)
-            TextButton(onClick = { projDlg = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { projDlg = true }.padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.ic_logo), null, Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)))
                 Spacer(Modifier.width(6.dp))
-                Text("Projects", color = Color.White, fontSize = 13.sp)
+                Text("Projects", color = Color.White, fontSize = 13.sp, maxLines = 1, softWrap = false)
             }
             Spacer(Modifier.weight(1f))
-            TextButton(
-                onClick = {
-                    if (hist.size > 1) {
-                        redoStack = redoStack + hist.last()
-                        val l = hist.dropLast(1)
-                        hist = l
-                        clips = l.last().clips; titles = l.last().titles; pics = l.last().pics
-                        lockedSel = null; picSel = -1
-                    }
-                },
-                enabled = hist.size > 1,
-                contentPadding = PaddingValues(horizontal = 8.dp)
-            ) { Text("↶", fontSize = 24.sp, color = if (hist.size > 1) Color.White else Color.Gray) }
-            TextButton(
-                onClick = {
-                    if (redoStack.isNotEmpty()) {
-                        val sn = redoStack.last()
-                        redoStack = redoStack.dropLast(1)
-                        hist = hist + sn
-                        clips = sn.clips; titles = sn.titles; pics = sn.pics
-                        lockedSel = null; picSel = -1
-                    }
-                },
-                enabled = redoStack.isNotEmpty(),
-                contentPadding = PaddingValues(horizontal = 8.dp)
-            ) { Text("↷", fontSize = 24.sp, color = if (redoStack.isNotEmpty()) Color.White else Color.Gray) }
+            val canUndo = hist.size > 1
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable(enabled = canUndo) {
+                redoStack = redoStack + hist.last()
+                val l = hist.dropLast(1)
+                hist = l
+                clips = l.last().clips; titles = l.last().titles; pics = l.last().pics
+                lockedSel = null; picSel = -1
+            }, contentAlignment = Alignment.Center) { Text("↶", fontSize = 24.sp, color = if (canUndo) Color.White else Color.Gray) }
+            val canRedo = redoStack.isNotEmpty()
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable(enabled = canRedo) {
+                val sn = redoStack.last()
+                redoStack = redoStack.dropLast(1)
+                hist = hist + sn
+                clips = sn.clips; titles = sn.titles; pics = sn.pics
+                lockedSel = null; picSel = -1
+            }, contentAlignment = Alignment.Center) { Text("↷", fontSize = 24.sp, color = if (canRedo) Color.White else Color.Gray) }
             Box {
-                TextButton(onClick = { moreMenu = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("⋯", fontSize = 24.sp, color = Color.White) }
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).clickable { moreMenu = true }, contentAlignment = Alignment.Center) { Text("⋯", fontSize = 24.sp, color = Color.White) }
                 DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                     DropdownMenuItem(text = { Text("⚙ Settings") }, onClick = { moreMenu = false; panel = if (panel == "set") "" else "set"; cat = "" })
                     DropdownMenuItem(text = { Text("📁 Projects") }, onClick = { moreMenu = false; projDlg = true })
                 }
             }
+            Spacer(Modifier.width(4.dp))
             Button(
                 onClick = { panel = "exp"; cat = "" },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E88E5), contentColor = Color.White),
                 shape = RoundedCornerShape(20.dp),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)
-            ) { Text("Export") }
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+            ) { Text("Export", maxLines = 1, softWrap = false) }
         }
         Spacer(Modifier.height(4.dp))
 
