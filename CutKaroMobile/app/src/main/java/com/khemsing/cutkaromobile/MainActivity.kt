@@ -3323,6 +3323,7 @@ fun Editor(speak: (String) -> Unit) {
         Part {
         BoxWithConstraints(Modifier.fillMaxWidth().height(tlH.dp).background(Color(0xFF0D1B2A))) {
             val half = maxWidth / 2
+            val boxW = maxWidth.value
             Column(Modifier.verticalScroll(tlV).horizontalScroll(scroll).padding(start = half, end = half)) {
                 // ऊपर: फोटो / लोगो की पट्टी
                 pics.forEachIndexed { i, p ->
@@ -3642,12 +3643,12 @@ fun Editor(speak: (String) -> Unit) {
                 }
                 ZB("🔍−") { tlZoom = (tlZoom / 1.5f).coerceAtLeast(0.05f) }
                 ZB("🔍+") { tlZoom = (tlZoom * 1.5f).coerceAtMost(8f) }
-                ZB("⤢ All") { if (totalMs > 0) tlZoom = (maxWidth.value / (totalMs / 1000f * DP_PER_SEC)).coerceIn(0.05f, 8f) }
+                ZB("⤢ All") { if (totalMs > 0) tlZoom = (boxW / (totalMs / 1000f * DP_PER_SEC)).coerceIn(0.05f, 8f) }
                 ZB("▣ Clip") {
                     val cc = clips.getOrNull(sel)
                     if (cc != null && lenOf(cc) > 0) {
                         seekGlobal(startIn(clips, sel) + lenOf(cc) / 2)
-                        tlZoom = (maxWidth.value * 0.9f / (lenOf(cc) / 1000f * DP_PER_SEC)).coerceIn(0.05f, 8f)
+                        tlZoom = (boxW * 0.9f / (lenOf(cc) / 1000f * DP_PER_SEC)).coerceIn(0.05f, 8f)
                     }
                 }
             }
