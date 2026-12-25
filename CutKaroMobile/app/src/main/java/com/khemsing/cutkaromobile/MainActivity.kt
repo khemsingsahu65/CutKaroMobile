@@ -1755,7 +1755,9 @@ fun Editor(speak: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val dpx = density.density
-    val pxPerMs = density.density * DP_PER_SEC / 1000f
+    var tlZoom by remember { mutableFloatStateOf(1f) }
+    val dpSecS = rememberUpdatedState(DP_PER_SEC * tlZoom)
+    val pxPerMs = density.density * dpSecS.value / 1000f
 
     val saved = remember { loadState(ctx) }
     var clips by remember { mutableStateOf(saved?.clips ?: listOf()) }
@@ -2213,6 +2215,23 @@ fun Editor(speak: (String) -> Unit) {
     }
 
     fun gotoMs(ms: Long) { scope.launch { scroll.scrollTo((ms * pxPerMs).toInt()) } }
+    // sound pictures for every clip (2 at a time, in the background)
+    var pkVer by remember { mutableIntStateOf(0) }
+    val clipUris = clips.map { it.uri }.distinct()
+    LaunchedEffect(clipUris) {
+        val gate = kotlinx.coroutines.sync.Semaphore(2)
+        clipUris.filter { PeakStore.map[it.toString()] == null }.map { u ->
+            launch(Dispatchers.IO) {
+                gate.acquire()
+                try { audioPeaks(ctx, u); pkVer++ } finally { gate.release() }
+            }
+        }
+    }
+    // after zooming the timeline, keep the yellow line on the same moment
+    var lastZoom by remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(tlZoom) {
+        if (tlZoom != lastZoom) { lastZoom = tlZoom; scroll.scrollTo((globalPos() * pxPerMs).toInt()) }
+    }
     fun gotoClip(i: Int, list: List<Clip>) { gotoMs(startIn(list, i) + 1) }
 
     LaunchedEffect(voiceVer) {
@@ -2229,11 +2248,11 @@ fun Editor(speak: (String) -> Unit) {
     }
     LaunchedEffect(music) {
         val m = music
-        musicPk = if (m != null && m.scheme == "file") withContext(Dispatchers.IO) { wavPeaks(File(m.path!!), 300) } else null
+        musicPk = if (m != null) withContext(Dispatchers.IO) { audioPeaks(ctx, m) } else null
     }
     LaunchedEffect(voiceVer) {
         val v = voice
-        voicePk = if (v != null) withContext(Dispatchers.IO) { wavPeaks(v, 200) } else null
+        voicePk = if (v != null) withContext(Dispatchers.IO) { audioPeaks(ctx, Uri.fromFile(v)) } else null
     }
     LaunchedEffect(sfxVer) {
         val f = sfxFile
@@ -3300,7 +3319,7 @@ fun Editor(speak: (String) -> Unit) {
         // ---- Multi Timeline ----
         val tickRow = tick.on && tick.text.isNotBlank()
         val tlV = rememberScrollState()
-        val tlH = minOf(84 + ((pics.size + pips.size + titles.size + (if (tickRow) 1 else 0)) * 28) + (if (music != null) 28 else 0) + (if (voice != null) 28 else 0) + (if (sfxList.isNotEmpty()) 28 else 0), 236)
+        val tlH = minOf(112 + ((pics.size + pips.size + titles.size + (if (tickRow) 1 else 0)) * 28) + (if (music != null) 28 else 0) + (if (voice != null) 28 else 0) + (if (sfxList.isNotEmpty()) 28 else 0), 236)
         Part {
         BoxWithConstraints(Modifier.fillMaxWidth().height(tlH.dp).background(Color(0xFF0D1B2A))) {
             val half = maxWidth / 2
@@ -3308,11 +3327,11 @@ fun Editor(speak: (String) -> Unit) {
                 // ऊपर: फोटो / लोगो की पट्टी
                 pics.forEachIndexed { i, p ->
                     if (true) {
-                    Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
+                    Box(Modifier.width((totalMs / 1000f * dpSecS.value).dp).height(28.dp)) {
                         run {
                             Box(
-                                Modifier.offset(x = (p.startMs / 1000f * DP_PER_SEC).dp)
-                                    .width((p.durMs / 1000f * DP_PER_SEC).dp)
+                                Modifier.offset(x = (p.startMs / 1000f * dpSecS.value).dp)
+                                    .width((p.durMs / 1000f * dpSecS.value).dp)
                                     .fillMaxHeight().padding(2.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (layer == "pic" && i == picSel) Color(0xFFFFA000) else Color(0xFFEF6C00))
@@ -3322,7 +3341,7 @@ fun Editor(speak: (String) -> Unit) {
                                             ch.consume()
                                             picSel = i; layer = "pic"
                                             val cur = pics.getOrNull(i) ?: return@detectHorizontalDragGestures
-                                            val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
+                                            val dMs = (d / dpx / dpSecS.value * 1000f).toLong()
                                             pics = pics.toMutableList().also {
                                                 it[i] = cur.copy(startMs = (cur.startMs + dMs).coerceIn(0L, maxOf(totalMs - cur.durMs, 0L)))
                                             }
@@ -3338,7 +3357,7 @@ fun Editor(speak: (String) -> Unit) {
                                             detectHorizontalDragGestures { ch, d ->
                                                 ch.consume()
                                                 val cur = pics.getOrNull(i) ?: return@detectHorizontalDragGestures
-                                                val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
+                                                val dMs = (d / dpx / dpSecS.value * 1000f).toLong()
                                                 pics = pics.toMutableList().also {
                                                     it[i] = cur.copy(durMs = (cur.durMs + dMs).coerceIn(500L, maxOf(totalMs - cur.startMs, 500L)), toEnd = false)
                                                 }
@@ -3353,10 +3372,10 @@ fun Editor(speak: (String) -> Unit) {
                 }
                 pips.forEachIndexed { pk, pv ->
                     if (true) {
-                        Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
+                        Box(Modifier.width((totalMs / 1000f * dpSecS.value).dp).height(28.dp)) {
                             Box(
-                                Modifier.offset(x = (pv.startMs / 1000f * DP_PER_SEC).dp)
-                                    .width((minOf(pv.durMs, maxOf(totalMs - pv.startMs, 500L)) / 1000f * DP_PER_SEC).dp)
+                                Modifier.offset(x = (pv.startMs / 1000f * dpSecS.value).dp)
+                                    .width((minOf(pv.durMs, maxOf(totalMs - pv.startMs, 500L)) / 1000f * dpSecS.value).dp)
                                     .fillMaxHeight().padding(2.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (layer == "pip" && pk == pipSel) Color(0xFF00BFA5) else Color(0xFF00897B))
@@ -3365,7 +3384,7 @@ fun Editor(speak: (String) -> Unit) {
                                         detectHorizontalDragGestures { ch, d ->
                                             ch.consume()
                                             pipSel = pk; layer = "pip"
-                                            val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
+                                            val dMs = (d / dpx / dpSecS.value * 1000f).toLong()
                                             pv.startMs = (pv.startMs + dMs).coerceIn(0L, maxOf(totalMs - 500L, 0L))
                                         }
                                     }
@@ -3376,9 +3395,10 @@ fun Editor(speak: (String) -> Unit) {
                         }
                     }
                 }
-                Row(Modifier.height(80.dp)) {
+                Row(Modifier.height(108.dp)) {
+                    val pkTouch = pkVer
                     clips.forEachIndexed { i, c ->
-                        val wDp = (lenOf(c) / 1000f * DP_PER_SEC).dp
+                        val wDp = (lenOf(c) / 1000f * dpSecS.value).dp
                         val n = Math.ceil((wDp.value / 54f).toDouble()).toInt().coerceIn(1, if (clips.size > 12) 2 else 8)
                         Box(
                             Modifier.width(wDp).fillMaxHeight().padding(2.dp)
@@ -3413,7 +3433,7 @@ fun Editor(speak: (String) -> Unit) {
                                     )
                                 }
                         ) {
-                            Row(Modifier.fillMaxSize()) {
+                            Row(Modifier.fillMaxSize().padding(bottom = 40.dp)) {
                                 for (t in 0 until n) {
                                     Thumb(
                                         c.uri,
@@ -3422,9 +3442,14 @@ fun Editor(speak: (String) -> Unit) {
                                     )
                                 }
                             }
+                            // sound picture under the pictures: where the voice is and where it is silent
+                            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(40.dp).background(Color(0xFF0B2E1B))) {
+                                if (c.mute) Text("🔇 muted", Modifier.align(Alignment.Center), fontSize = 10.sp, color = Color(0xFF9E9E9E))
+                                else WaveBars(PeakStore.map[c.uri.toString()], c.startMs, c.endMs, Color(0xFF4CAF50), Modifier.fillMaxSize().padding(vertical = 2.dp))
+                            }
                             Text(
                                 "${i + 1}. ${c.name}  ${fmt(lenOf(c))}${if (c.mute) " 🔇" else ""}",
-                                Modifier.align(Alignment.BottomStart).background(Color(0x99000000)).padding(horizontal = 4.dp),
+                                Modifier.align(Alignment.TopStart).background(Color(0x99000000)).padding(horizontal = 4.dp),
                                 fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip
                             )
                             if (i == sel) {
@@ -3438,7 +3463,7 @@ fun Editor(speak: (String) -> Unit) {
                                             ) { ch, d ->
                                                 ch.consume()
                                                 val cur = clipsNow.getOrNull(i) ?: return@detectHorizontalDragGestures
-                                                val dMs = (d / dpx / DP_PER_SEC * 1000f * cur.speed).toLong()
+                                                val dMs = (d / dpx / dpSecS.value * 1000f * cur.speed).toLong()
                                                 val ns = (cur.startMs + dMs).coerceIn(0L, cur.endMs - 500L)
                                                 clips = clipsNow.toMutableList().also { it[i] = cur.copy(startMs = ns) }
                                             }
@@ -3455,7 +3480,7 @@ fun Editor(speak: (String) -> Unit) {
                                             ) { ch, d ->
                                                 ch.consume()
                                                 val cur = clipsNow.getOrNull(i) ?: return@detectHorizontalDragGestures
-                                                val dMs = (d / dpx / DP_PER_SEC * 1000f * cur.speed).toLong()
+                                                val dMs = (d / dpx / dpSecS.value * 1000f * cur.speed).toLong()
                                                 val ne = (cur.endMs + dMs).coerceIn(cur.startMs + 500L, cur.durMs)
                                                 clips = clipsNow.toMutableList().also { it[i] = cur.copy(endMs = ne) }
                                             }
@@ -3473,11 +3498,11 @@ fun Editor(speak: (String) -> Unit) {
                     ) { Text("＋", fontSize = 26.sp, color = Color.White) }
                 }
                 titles.forEachIndexed { i, t ->
-                    Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
+                    Box(Modifier.width((totalMs / 1000f * dpSecS.value).dp).height(28.dp)) {
                         run {
                             Box(
-                                Modifier.offset(x = (t.startMs / 1000f * DP_PER_SEC).dp)
-                                    .width((t.durMs / 1000f * DP_PER_SEC).dp)
+                                Modifier.offset(x = (t.startMs / 1000f * dpSecS.value).dp)
+                                    .width((t.durMs / 1000f * dpSecS.value).dp)
                                     .fillMaxHeight().padding(2.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(Color(0xFF8E24AA))
@@ -3486,7 +3511,7 @@ fun Editor(speak: (String) -> Unit) {
                                         detectHorizontalDragGestures { ch, d ->
                                             ch.consume()
                                             val cur = titles.getOrNull(i) ?: return@detectHorizontalDragGestures
-                                            val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
+                                            val dMs = (d / dpx / dpSecS.value * 1000f).toLong()
                                             titles = titles.toMutableList().also {
                                                 it[i] = cur.copy(startMs = (cur.startMs + dMs).coerceIn(0L, maxOf(totalMs - cur.durMs, 0L)))
                                             }
@@ -3502,7 +3527,7 @@ fun Editor(speak: (String) -> Unit) {
                                             detectHorizontalDragGestures { ch, d ->
                                                 ch.consume()
                                                 val cur = titles.getOrNull(i) ?: return@detectHorizontalDragGestures
-                                                val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
+                                                val dMs = (d / dpx / dpSecS.value * 1000f).toLong()
                                                 titles = titles.toMutableList().also {
                                                     it[i] = cur.copy(durMs = (cur.durMs + dMs).coerceIn(500L, maxOf(totalMs - cur.startMs, 500L)))
                                                 }
@@ -3516,17 +3541,17 @@ fun Editor(speak: (String) -> Unit) {
                 }
                 if (tick.on && tick.text.isNotBlank()) {
                     val tEnd = if (tick.durMs() <= 0L) totalMs else minOf(tick.startMs + tick.durMs(), totalMs)
-                    Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
+                    Box(Modifier.width((totalMs / 1000f * dpSecS.value).dp).height(28.dp)) {
                         Box(
-                            Modifier.offset(x = (tick.startMs / 1000f * DP_PER_SEC).dp)
-                                .width((maxOf(tEnd - tick.startMs, 500L) / 1000f * DP_PER_SEC).dp)
+                            Modifier.offset(x = (tick.startMs / 1000f * dpSecS.value).dp)
+                                .width((maxOf(tEnd - tick.startMs, 500L) / 1000f * dpSecS.value).dp)
                                 .fillMaxHeight().padding(2.dp).clip(RoundedCornerShape(6.dp))
                                 .background(if (panel == "ticker") Color(0xFFE53935) else Color(0xFFB71C1C))
                                 .clickable { layer = "ticker"; if (panel != "mask") { panel = "ticker"; cat = "text" } }
                                 .pointerInput(Unit) {
                                     detectHorizontalDragGestures { ch, d ->
                                         ch.consume(); layer = "ticker"; if (panel != "mask") { panel = "ticker"; cat = "text" }
-                                        val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
+                                        val dMs = (d / dpx / dpSecS.value * 1000f).toLong()
                                         tick.startMs = (tick.startMs + dMs).coerceIn(0L, maxOf(totalMs - 500L, 0L))
                                     }
                                 }
@@ -3540,7 +3565,7 @@ fun Editor(speak: (String) -> Unit) {
                                         detectHorizontalDragGestures { ch, d ->
                                             ch.consume()
                                             val curEnd = if (tick.durMs() <= 0L) totalMs else minOf(tick.startMs + tick.durMs(), totalMs)
-                                            val dMs = (d / dpx / DP_PER_SEC * 1000f).toLong()
+                                            val dMs = (d / dpx / dpSecS.value * 1000f).toLong()
                                             tick.durCustom = (curEnd - tick.startMs + dMs).coerceIn(500L, maxOf(totalMs - tick.startMs, 500L))
                                         }
                                     },
@@ -3550,32 +3575,32 @@ fun Editor(speak: (String) -> Unit) {
                     }
                 }
                 if (music != null) {
-                    Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
+                    Box(Modifier.width((totalMs / 1000f * dpSecS.value).dp).height(28.dp)) {
                         Box(Modifier.fillMaxSize().padding(2.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF2E7D32)).clickable { panel = "audio" }) {
-                            Wave(musicPk, Color(0x99FFFFFF), Modifier.fillMaxSize().padding(vertical = 2.dp))
+                            WaveBars(musicPk, 0L, totalMs, Color(0xCCFFFFFF), Modifier.fillMaxSize().padding(vertical = 2.dp))
                             Text("🎵 $musicName", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                 fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
                         }
                     }
                 }
                 if (voice != null) {
-                    Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
+                    Box(Modifier.width((totalMs / 1000f * dpSecS.value).dp).height(28.dp)) {
                         Box(
-                            Modifier.offset(x = (voiceStart / 1000f * DP_PER_SEC).dp)
-                                .width((voiceDur / 1000f * DP_PER_SEC).dp)
+                            Modifier.offset(x = (voiceStart / 1000f * dpSecS.value).dp)
+                                .width((voiceDur / 1000f * dpSecS.value).dp)
                                 .fillMaxHeight().padding(2.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF1565C0)).clickable { panel = "audio" }
                         ) {
-                            Wave(voicePk, Color(0x99FFFFFF), Modifier.fillMaxSize().padding(vertical = 2.dp))
+                            WaveBars(voicePk, 0L, voiceDur, Color(0xCCFFFFFF), Modifier.fillMaxSize().padding(vertical = 2.dp))
                             Text("🎙 Voice", Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                 fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip, color = Color.White)
                         }
                     }
                 }
                 if (sfxList.isNotEmpty()) {
-                    Box(Modifier.width((totalMs / 1000f * DP_PER_SEC).dp).height(28.dp)) {
+                    Box(Modifier.width((totalMs / 1000f * dpSecS.value).dp).height(28.dp)) {
                         for ((k, at) in sfxList) {
                             Box(
-                                Modifier.offset(x = (at / 1000f * DP_PER_SEC).dp).padding(vertical = 3.dp).width(26.dp).fillMaxHeight()
+                                Modifier.offset(x = (at / 1000f * dpSecS.value).dp).padding(vertical = 3.dp).width(26.dp).fillMaxHeight()
                                     .clip(RoundedCornerShape(6.dp)).background(Color(0xFFD84315)),
                                 contentAlignment = Alignment.Center
                             ) { Text("🔊", fontSize = 11.sp) }
@@ -3608,6 +3633,24 @@ fun Editor(speak: (String) -> Unit) {
                     },
                 contentAlignment = Alignment.Center
             ) { Text("＋", fontSize = 20.sp, color = Color.Black) }
+            Row(Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val zb = Modifier.height(26.dp)
+                @Composable fun ZB(label: String, onClick: () -> Unit) {
+                    Box(zb.clip(RoundedCornerShape(13.dp)).background(Color(0xCC263B52)).clickable { onClick() }.padding(horizontal = 9.dp), contentAlignment = Alignment.Center) {
+                        Text(label, fontSize = 12.sp, color = Color.White, maxLines = 1)
+                    }
+                }
+                ZB("🔍−") { tlZoom = (tlZoom / 1.5f).coerceAtLeast(0.05f) }
+                ZB("🔍+") { tlZoom = (tlZoom * 1.5f).coerceAtMost(8f) }
+                ZB("⤢ All") { if (totalMs > 0) tlZoom = (maxWidth.value / (totalMs / 1000f * DP_PER_SEC)).coerceIn(0.05f, 8f) }
+                ZB("▣ Clip") {
+                    val cc = clips.getOrNull(sel)
+                    if (cc != null && lenOf(cc) > 0) {
+                        seekGlobal(startIn(clips, sel) + lenOf(cc) / 2)
+                        tlZoom = (maxWidth.value * 0.9f / (lenOf(cc) / 1000f * DP_PER_SEC)).coerceIn(0.05f, 8f)
+                    }
+                }
+            }
         }
         }
 
@@ -3624,6 +3667,24 @@ fun Editor(speak: (String) -> Unit) {
                         l.add(sel + 1, qc.copy(startMs = cut))
                         clips = l
                     } else status = "Place the yellow line in the middle of the clip to cut"
+                },
+                onCutLeft = {
+                    if (qoff > 150 && lenOf(qc) - qoff > 150) {
+                        val l = clips.toMutableList()
+                        l[sel] = qc.copy(startMs = qc.startMs + (qoff * qc.speed).toLong())
+                        clips = l
+                        gotoClip(sel, l)
+                        status = "Deleted everything LEFT of the yellow line"
+                    } else status = "Put the yellow line inside the clip first"
+                },
+                onCutRight = {
+                    if (qoff > 150 && lenOf(qc) - qoff > 150) {
+                        val l = clips.toMutableList()
+                        l[sel] = qc.copy(endMs = qc.startMs + (qoff * qc.speed).toLong())
+                        clips = l
+                        gotoMs(startIn(l, sel) + lenOf(l[sel]) - 1)
+                        status = "Deleted everything RIGHT of the yellow line"
+                    } else status = "Put the yellow line inside the clip first"
                 },
                 onDelete = {
                     val l = clips.toMutableList(); l.removeAt(sel); clips = l

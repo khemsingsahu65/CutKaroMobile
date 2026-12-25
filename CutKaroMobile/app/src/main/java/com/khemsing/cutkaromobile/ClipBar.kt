@@ -30,7 +30,7 @@ private fun QBtn(label: String, red: Boolean = false, onClick: () -> Unit) {
 @Composable
 fun ClipBar(
     c: Clip, number: Int, canSplit: Boolean, hasLeft: Boolean, hasRight: Boolean,
-    onSplit: () -> Unit, onDelete: () -> Unit, onCopy: () -> Unit,
+    onSplit: () -> Unit, onCutLeft: () -> Unit, onCutRight: () -> Unit, onDelete: () -> Unit, onCopy: () -> Unit,
     onChange: (Clip) -> Unit, onLeft: () -> Unit, onRight: () -> Unit, onMore: () -> Unit
 ) {
     Row(
@@ -40,6 +40,8 @@ fun ClipBar(
         Text("🎞 $number", fontSize = 12.sp, color = Color.White)
         QBtn("🗑 Delete", true) { onDelete() }
         QBtn("✂ Split here") { if (canSplit) onSplit() }
+        QBtn("◀✂ Delete left", true) { onCutLeft() }
+        QBtn("✂▶ Delete right", true) { onCutRight() }
         QBtn("⧉ Copy") { onCopy() }
         QBtn("🔍＋ Bigger") { onChange(c.copy(zoom = (c.zoom + 0.2f).coerceAtMost(3f))) }
         QBtn("🔍－ Smaller") { onChange(c.copy(zoom = (c.zoom - 0.2f).coerceAtLeast(1f))) }
