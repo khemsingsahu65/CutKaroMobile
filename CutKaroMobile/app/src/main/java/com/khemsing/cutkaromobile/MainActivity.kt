@@ -1783,6 +1783,20 @@ fun Editor(speak: (String) -> Unit) {
         try {
             val cf = File(ctx.filesDir, "last_crash.txt")
             if (cf.exists()) { crashTxt = cf.readText().take(3500); cf.delete() }
+            else if (Build.VERSION.SDK_INT >= 30) {
+                // Android keeps a note of WHY the app was closed last time (low memory, native crash...). Show it on screen.
+                val am = ctx.getSystemService(android.app.ActivityManager::class.java)
+                val last = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 5)
+                val sp = ctx.getSharedPreferences("cutkaro_prefs", Context.MODE_PRIVATE)
+                val seen = sp.getLong("lastExitTs", 0L)
+                val bad = setOf(2, 3, 4, 5, 6, 7, 9)   // signaled, low memory, crash, native crash, ANR, init failure, too many resources
+                val r = last.firstOrNull { it.timestamp > seen && it.reason in bad }
+                if (last.isNotEmpty()) sp.edit().putLong("lastExitTs", last.maxOf { it.timestamp }).apply()
+                if (r != null) {
+                    val name = when (r.reason) { 3 -> "LOW MEMORY (phone ran out of memory)"; 5 -> "NATIVE CRASH (inside the video/audio engine)"; 4 -> "APP CRASH"; 6 -> "NOT RESPONDING (ANR)"; 9 -> "TOO MANY RESOURCES"; 2 -> "KILLED BY SYSTEM"; else -> "START FAILED" }
+                    crashTxt = "Last time the app was closed by Android.\nReason: $name\n${r.description ?: ""}\nMemory used then: ${r.pss / 1024} MB\n\nPlease send a screenshot of this to Claude."
+                }
+            }
         } catch (_: Throwable) {}
     }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -2219,18 +2233,37 @@ fun Editor(speak: (String) -> Unit) {
     var pkVer by remember { mutableIntStateOf(0) }
     val clipUris = clips.map { it.uri }.distinct()
     LaunchedEffect(clipUris) {
-        val gate = kotlinx.coroutines.sync.Semaphore(2)
-        clipUris.filter { PeakStore.map[it.toString()] == null }.map { u ->
-            launch(Dispatchers.IO) {
-                gate.acquire()
-                try { audioPeaks(ctx, u); pkVer++ } finally { gate.release() }
-            }
+        kotlinx.coroutines.delay(1500)   // let the editor open first, then draw the sound pictures quietly, one by one
+        for (u in clipUris) {
+            if (PeakStore.map[u.toString()] != null) continue
+            while (exporting) kotlinx.coroutines.delay(1000)
+            withContext(Dispatchers.IO) { try { audioPeaks(ctx, u) } catch (e: Throwable) {} }
+            pkVer++
         }
     }
     // after zooming the timeline, keep the yellow line on the same moment
     var lastZoom by remember { mutableFloatStateOf(1f) }
     LaunchedEffect(tlZoom) {
         if (tlZoom != lastZoom) { lastZoom = tlZoom; scroll.scrollTo((globalPos() * pxPerMs).toInt()) }
+    }
+    val tlWdp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.toFloat()
+    fun openInsert() {
+        player.pause(); insAt = posNow
+        // which clip is the yellow line in? the new video goes right after that whole clip
+        val ci = if (clips.isEmpty()) -1 else (lockedSel?.takeIf { it in clips.indices } ?: idxAt(posNow))
+        insIdx = if (ci < 0) 0 else {
+            val off = posNow - startIn(clips, ci)
+            if (ci > 0 && off < 150L) ci else ci + 1
+        }
+        insMenu = true
+    }
+    fun zoomFitAll() { if (totalMs > 0) tlZoom = (tlWdp / (totalMs / 1000f * DP_PER_SEC)).coerceIn(0.05f, 8f) }
+    fun zoomFocusClip() {
+        val cc = clips.getOrNull(sel)
+        if (cc != null && lenOf(cc) > 0) {
+            seekGlobal(startIn(clips, sel) + lenOf(cc) / 2)
+            tlZoom = (tlWdp * 0.9f / (lenOf(cc) / 1000f * DP_PER_SEC)).coerceIn(0.05f, 8f)
+        }
     }
     fun gotoClip(i: Int, list: List<Clip>) { gotoMs(startIn(list, i) + 1) }
 
@@ -3323,7 +3356,6 @@ fun Editor(speak: (String) -> Unit) {
         Part {
         BoxWithConstraints(Modifier.fillMaxWidth().height(tlH.dp).background(Color(0xFF0D1B2A))) {
             val half = maxWidth / 2
-            val boxW = maxWidth.value
             Column(Modifier.verticalScroll(tlV).horizontalScroll(scroll).padding(start = half, end = half)) {
                 // ऊपर: फोटो / लोगो की पट्टी
                 pics.forEachIndexed { i, p ->
@@ -3620,38 +3652,6 @@ fun Editor(speak: (String) -> Unit) {
                 if (sfxList.isNotEmpty()) Box(Modifier.height(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("🔊", fontSize = 14.sp) }
             }
             Box(Modifier.align(Alignment.Center).width(2.dp).fillMaxHeight().background(Color(0xFFFFEB3B)))
-            Box(
-                Modifier.align(Alignment.TopCenter).size(30.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xFFFFEB3B))
-                    .clickable {
-                        player.pause(); insAt = posNow
-                        // which clip is the yellow line in? the new video goes right after that whole clip
-                        val ci = if (clips.isEmpty()) -1 else (lockedSel?.takeIf { it in clips.indices } ?: idxAt(posNow))
-                        insIdx = if (ci < 0) 0 else {
-                            val off = posNow - startIn(clips, ci)
-                            if (ci > 0 && off < 150L) ci else ci + 1
-                        }
-                        insMenu = true
-                    },
-                contentAlignment = Alignment.Center
-            ) { Text("＋", fontSize = 20.sp, color = Color.Black) }
-            Row(Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                val zb = Modifier.height(26.dp)
-                @Composable fun ZB(label: String, onClick: () -> Unit) {
-                    Box(zb.clip(RoundedCornerShape(13.dp)).background(Color(0xCC263B52)).clickable { onClick() }.padding(horizontal = 9.dp), contentAlignment = Alignment.Center) {
-                        Text(label, fontSize = 12.sp, color = Color.White, maxLines = 1)
-                    }
-                }
-                ZB("🔍−") { tlZoom = (tlZoom / 1.5f).coerceAtLeast(0.05f) }
-                ZB("🔍+") { tlZoom = (tlZoom * 1.5f).coerceAtMost(8f) }
-                ZB("⤢ All") { if (totalMs > 0) tlZoom = (boxW / (totalMs / 1000f * DP_PER_SEC)).coerceIn(0.05f, 8f) }
-                ZB("▣ Clip") {
-                    val cc = clips.getOrNull(sel)
-                    if (cc != null && lenOf(cc) > 0) {
-                        seekGlobal(startIn(clips, sel) + lenOf(cc) / 2)
-                        tlZoom = (boxW * 0.9f / (lenOf(cc) / 1000f * DP_PER_SEC)).coerceIn(0.05f, 8f)
-                    }
-                }
-            }
         }
         }
 
@@ -4736,6 +4736,13 @@ fun Editor(speak: (String) -> Unit) {
                         ToolBtn("🔇", "Remove silence", panel == "sil") { pn("sil") }
                         ToolBtn("🎬", "Add video", panel == "add") { pn("add") }
                     }
+                    "zoom" -> {
+                        // these keep the menu open so you can tap again and again
+                        ToolBtn("🔍", "Zoom in", false) { tlZoom = (tlZoom * 1.5f).coerceAtMost(8f) }
+                        ToolBtn("🔎", "Zoom out", false) { tlZoom = (tlZoom / 1.5f).coerceAtLeast(0.05f) }
+                        ToolBtn("⤢", "Show all", false) { zoomFitAll() }
+                        ToolBtn("▣", "Focus clip", false) { zoomFocusClip() }
+                    }
                     "ovl" -> {
                         ToolBtn("🖼", "Photo/Logo", panel == "ovl") { pn("ovl") }
                         ToolBtn("🪟", "Video overlay", panel == "pip") { pn("pip") }
@@ -4786,12 +4793,14 @@ fun Editor(speak: (String) -> Unit) {
         ) {
             fun ct(k: String) { if (cat == k && menuOpen) { menuOpen = false } else { cat = k; menuOpen = true; panel = "" } }
             ToolBtn("📁", "Project", false) { projDlg = true }
+            ToolBtn("＋", "Add here", false) { menuOpen = false; openInsert() }
             ToolBtn("✂", "Edit", cat == "edit") { ct("edit") }
             ToolBtn("🖼", "Overlay", cat == "ovl") { ct("ovl") }
             ToolBtn("🅣", "Text", cat == "text") { ct("text") }
             ToolBtn("🎵", "Audio", cat == "audio") { ct("audio") }
             ToolBtn("🤖", "AI", cat == "ai") { ct("ai") }
             ToolBtn("🎨", "Effects", cat == "fx") { ct("fx") }
+            ToolBtn("🔍", "Timeline zoom", cat == "zoom") { ct("zoom") }
         }
     }
 }
